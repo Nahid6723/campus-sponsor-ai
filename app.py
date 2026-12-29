@@ -1,0 +1,948 @@
+import io
+import json
+import re
+from urllib.parse import quote_plus
+
+import streamlit as st
+from google import genai
+from google.genai import types
+from PIL import Image
+from docx import Document
+from docx.shared import Inches, Pt, RGBColor
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.table import WD_TABLE_ALIGNMENT, WD_ALIGN_VERTICAL
+from docx.opc.constants import RELATIONSHIP_TYPE
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
+
+# ---------------- Document Style Settings ----------------
+
+FONT_NAME = "Times New Roman"
+NAVY_HEX = "1B365D"
+LIGHT_BG_HEX = "F4F6F9"
+BORDER_HEX = "CBD5E1"
+MUTED_HEX = "4B5563"
+
+NAVY_RGB = RGBColor(0x1B, 0x36, 0x5D)
+TEXT_RGB = RGBColor(0x1F, 0x29, 0x37)
+MUTED_RGB = RGBColor(0x4B, 0x55, 0x63)
+WHITE_RGB = RGBColor(0xFF, 0xFF, 0xFF)
+WARN_RGB = RGBColor(0x99, 0x1B, 0x1B)
+
+CONTENT_WIDTH_IN = 6.87  # A4 (8.27 in) - 0.7 in left - 0.7 in right
+
+
+# ---------------- Word Formatting Helpers ----------------
+
+def set_rfonts(rPr, font_name=FONT_NAME, set_cs=True):
+    rFonts = rPr.find(qn("w:rFonts"))
+    if rFonts is None:
+        rFonts = OxmlElement("w:rFonts")
+        rPr.insert(0, rFonts)
+    rFonts.set(qn("w:ascii"), font_name)
+    rFonts.set(qn("w:hAnsi"), font_name)
+    rFonts.set(qn("w:eastAsia"), font_name)
+    if set_cs:
+        rFonts.set(qn("w:cs"), font_name)
+
+
+def set_run_size_xml(rPr, size_pt):
+    val = str(int(size_pt * 2))
+    for tag in ("w:sz", "w:szCs"):
+        el = rPr.find(qn(tag))
+        if el is None:
+            el = OxmlElement(tag)
+            rPr.append(el)
+        el.set(qn("w:val"), val)
+
+
+def style_run(run, size_pt=12, bold=False, italic=False, color=TEXT_RGB, set_cs=True):
+    run.font.name = FONT_NAME
+    run.font.size = Pt(size_pt)
+    run.bold = bold
+    run.italic = italic
+    if color is not None:
+        run.font.color.rgb = color
+    rPr = run._r.get_or_add_rPr()
+    set_rfonts(rPr, FONT_NAME, set_cs=set_cs)
+    set_run_size_xml(rPr, size_pt)
+    return run
+
+
+def configure_normal_style(doc):
+    normal = doc.styles["Normal"]
+    normal.font.name = FONT_NAME
+    normal.font.size = Pt(12)
+    normal.font.color.rgb = TEXT_RGB
+    rPr = normal.element.get_or_add_rPr()
+    set_rfonts(rPr, FONT_NAME, set_cs=True)
+    set_run_size_xml(rPr, 12)
+
+
+def set_table_col_widths(table, widths_in):
+    table.autofit = False
+    tblPr = table._tbl.tblPr
+
+    total_dxa = int(round(sum(widths_in) * 1440))
+    tblW = tblPr.find(qn("w:tblW"))
+    if tblW is None:
+        tblW = OxmlElement("w:tblW")
+        tblPr.append(tblW)
+    tblW.set(qn("w:w"), str(total_dxa))
+    tblW.set(qn("w:type"), "dxa")
+
+    tblLayout = tblPr.find(qn("w:tblLayout"))
+    if tblLayout is None:
+        tblLayout = OxmlElement("w:tblLayout")
+        tblPr.append(tblLayout)
+    tblLayout.set(qn("w:type"), "fixed")
+
+    tblGrid = table._tbl.tblGrid
+    if tblGrid is not None:
+        for child in list(tblGrid):
+            tblGrid.remove(child)
+        for w in widths_in:
+            gc = OxmlElement("w:gridCol")
+            gc.set(qn("w:w"), str(int(round(w * 1440))))
+            tblGrid.append(gc)
+
+    for row in table.rows:
+        for idx, w in enumerate(widths_in):
+            cell = row.cells[idx]
+            tcPr = cell._tc.get_or_add_tcPr()
+            tcW = tcPr.find(qn("w:tcW"))
+            if tcW is None:
+                tcW = OxmlElement("w:tcW")
+                tcPr.append(tcW)
+            tcW.set(qn("w:w"), str(int(round(w * 1440))))
+            tcW.set(qn("w:type"), "dxa")
+
+
+def set_cell_shading(cell, fill_hex):
+    tcPr = cell._tc.get_or_add_tcPr()
+    old = tcPr.find(qn("w:shd"))
+    if old is not None:
+        tcPr.remove(old)
+    shd = parse_xml(f'<w:shd {nsdecls("w")} w:fill="{fill_hex}"/>')
+    tcPr.append(shd)
+
+
+def remove_table_borders(table):
+    tblPr = table._tbl.tblPr
+    old = tblPr.find(qn("w:tblBorders"))
+    if old is not None:
+        tblPr.remove(old)
+    borders = parse_xml(
+        f'<w:tblBorders {nsdecls("w")}>'
+        '<w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        '<w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        '<w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        '<w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        '<w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        '<w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
+        '</w:tblBorders>'
+    )
+    tblPr.append(borders)
+
+
+def set_table_borders(table, color=BORDER_HEX, sz="4"):
+    tblPr = table._tbl.tblPr
+    old = tblPr.find(qn("w:tblBorders"))
+    if old is not None:
+        tblPr.remove(old)
+    borders = parse_xml(
+        f'<w:tblBorders {nsdecls("w")}>'
+        f'<w:top w:val="single" w:sz="{sz}" w:space="0" w:color="{color}"/>'
+        f'<w:left w:val="single" w:sz="{sz}" w:space="0" w:color="{color}"/>'
+        f'<w:bottom w:val="single" w:sz="{sz}" w:space="0" w:color="{color}"/>'
+        f'<w:right w:val="single" w:sz="{sz}" w:space="0" w:color="{color}"/>'
+        f'<w:insideH w:val="single" w:sz="{sz}" w:space="0" w:color="{color}"/>'
+        f'<w:insideV w:val="single" w:sz="{sz}" w:space="0" w:color="{color}"/>'
+        '</w:tblBorders>'
+    )
+    tblPr.append(borders)
+
+
+def add_paragraph_border(paragraph, side="bottom", color=NAVY_HEX, sz="8", space="4"):
+    pPr = paragraph._p.get_or_add_pPr()
+    old = pPr.find(qn("w:pBdr"))
+    if old is not None:
+        pPr.remove(old)
+    pBdr = parse_xml(
+        f'<w:pBdr {nsdecls("w")}>'
+        f'<w:{side} w:val="single" w:sz="{sz}" w:space="{space}" w:color="{color}"/>'
+        '</w:pBdr>'
+    )
+    pPr.append(pBdr)
+
+
+def set_cell_padding(cell, top=65, bottom=65, left=105, right=105):
+    tcPr = cell._tc.get_or_add_tcPr()
+    old = tcPr.find(qn("w:tcMar"))
+    if old is not None:
+        tcPr.remove(old)
+    tcMar = parse_xml(
+        f'<w:tcMar {nsdecls("w")}>'
+        f'<w:top w:w="{top}" w:type="dxa"/>'
+        f'<w:left w:w="{left}" w:type="dxa"/>'
+        f'<w:bottom w:w="{bottom}" w:type="dxa"/>'
+        f'<w:right w:w="{right}" w:type="dxa"/>'
+        '</w:tcMar>'
+    )
+    tcPr.append(tcMar)
+
+
+def add_hyperlink(paragraph, text, url, color_hex="1B365D", size_pt=12):
+    part = paragraph.part
+    r_id = part.relate_to(url, RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
+    hyperlink = OxmlElement("w:hyperlink")
+    hyperlink.set(qn("r:id"), r_id)
+
+    new_run = OxmlElement("w:r")
+    rPr = OxmlElement("w:rPr")
+    set_rfonts(rPr, FONT_NAME, set_cs=True)
+    set_run_size_xml(rPr, size_pt)
+
+    c = OxmlElement("w:color")
+    c.set(qn("w:val"), color_hex)
+    rPr.append(c)
+
+    u = OxmlElement("w:u")
+    u.set(qn("w:val"), "single")
+    rPr.append(u)
+
+    new_run.append(rPr)
+    t = OxmlElement("w:t")
+    t.text = text
+    new_run.append(t)
+    hyperlink.append(new_run)
+    paragraph._p.append(hyperlink)
+
+
+def normalize_logo(raw_bytes, max_w_in=1.65, max_h_in=0.48):
+    img = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
+    w_px, h_px = img.size
+    scale = min(max_w_in / max(w_px, 1), max_h_in / max(h_px, 1))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return buf, Inches(w_px * scale), Inches(h_px * scale)
+
+
+def build_signature_block(contact_name, contact_role, organizer, contact_phone, contact_email):
+    lines = ["Best regards,", ""]
+    if contact_name:
+        lines.append(contact_name)
+    if contact_role:
+        lines.append(contact_role)
+    if organizer:
+        lines.append(organizer)
+    if contact_phone:
+        lines.append(f"Phone: {contact_phone}")
+    if contact_email:
+        lines.append(f"Email: {contact_email}")
+    return "\n".join(lines)
+
+
+def clean_plain_text(text):
+    if not text:
+        return ""
+    cleaned = text.replace("**", "").replace("__", "")
+    return cleaned.strip()
+
+
+# ---------------- Word Document Builders ----------------
+
+def create_proposal_docx(data, info, logo_items):
+    doc = Document()
+    configure_normal_style(doc)
+
+    section = doc.sections[0]
+    section.page_width = Inches(8.27)
+    section.page_height = Inches(11.69)
+    section.left_margin = Inches(0.7)
+    section.right_margin = Inches(0.7)
+    section.top_margin = Inches(1.05 if logo_items else 0.72)
+    section.bottom_margin = Inches(0.62)
+    section.header_distance = Inches(0.22)
+    section.footer_distance = Inches(0.22)
+
+    # Header (Letterhead)
+    header = section.header
+    hp_first = header.paragraphs[0]
+    hp_first.paragraph_format.space_before = Pt(0)
+    hp_first.paragraph_format.space_after = Pt(0)
+
+    if logo_items:
+        lt = header.add_table(rows=1, cols=len(logo_items), width=Inches(CONTENT_WIDTH_IN))
+        lt.alignment = WD_TABLE_ALIGNMENT.CENTER
+        remove_table_borders(lt)
+        widths = [CONTENT_WIDTH_IN / len(logo_items)] * len(logo_items)
+        set_table_col_widths(lt, widths)
+        for idx, raw_bytes in enumerate(logo_items):
+            cell = lt.cell(0, idx)
+            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+            set_cell_padding(cell, top=0, bottom=20, left=0, right=0)
+            p = cell.paragraphs[0]
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(0)
+            if len(logo_items) == 1:
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            elif idx == 0:
+                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            elif idx == len(logo_items) - 1:
+                p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            else:
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            buf, w_in, h_in = normalize_logo(raw_bytes)
+            p.add_run().add_picture(buf, width=w_in, height=h_in)
+
+        hp_org = header.add_paragraph()
+        hp_org.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        hp_org.paragraph_format.space_before = Pt(3)
+        hp_org.paragraph_format.space_after = Pt(0)
+        style_run(hp_org.add_run(info["organizer"]), size_pt=10.5, bold=True, color=NAVY_RGB)
+        add_paragraph_border(hp_org, "bottom", NAVY_HEX, sz="8", space="3")
+    else:
+        hp_first.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        style_run(hp_first.add_run(info["organizer"]), size_pt=12, bold=True, color=NAVY_RGB)
+        add_paragraph_border(hp_first, "bottom", NAVY_HEX, sz="8", space="4")
+
+    # Footer
+    footer = section.footer
+    fp = footer.paragraphs[0]
+    fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    fp.paragraph_format.space_before = Pt(2)
+    fp.paragraph_format.space_after = Pt(0)
+    add_paragraph_border(fp, "top", BORDER_HEX, sz="6", space="3")
+    footer_parts = [info["organizer"]]
+    if info["contact_phone"]:
+        footer_parts.append(f"Phone: {info['contact_phone']}")
+    if info["contact_email"]:
+        footer_parts.append(f"Email: {info['contact_email']}")
+    style_run(fp.add_run("  |  ".join(footer_parts)), size_pt=9.5, color=MUTED_RGB)
+
+    # Restrained Title Block
+    p_kicker = doc.add_paragraph()
+    p_kicker.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_kicker.paragraph_format.space_before = Pt(8)
+    p_kicker.paragraph_format.space_after = Pt(2)
+    style_run(p_kicker.add_run("SPONSORSHIP PROPOSAL"), size_pt=11, bold=True, color=NAVY_RGB)
+
+    p_title = doc.add_paragraph()
+    p_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_title.paragraph_format.space_before = Pt(0)
+    p_title.paragraph_format.space_after = Pt(3)
+    style_run(p_title.add_run(info["event_name"]), size_pt=15, bold=True, color=TEXT_RGB)
+
+    role_title = clean_plain_text(data.get("sponsorship_title", "Official Partner"))
+    p_role = doc.add_paragraph()
+    p_role.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_role.paragraph_format.space_before = Pt(0)
+    p_role.paragraph_format.space_after = Pt(10)
+    style_run(p_role.add_run(f"Proposed Role: {role_title}"), size_pt=12, italic=True, color=MUTED_RGB)
+
+    # Opening Summary (Times New Roman 12, Justified)
+    summary_text = clean_plain_text(data.get("executive_summary", ""))
+    if summary_text:
+        p_sum = doc.add_paragraph()
+        p_sum.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        p_sum.paragraph_format.space_before = Pt(0)
+        p_sum.paragraph_format.space_after = Pt(10)
+        p_sum.paragraph_format.line_spacing = 1.15
+        style_run(p_sum.add_run(summary_text), size_pt=12, color=TEXT_RGB)
+
+    # Section 1: Event Overview Table
+    h1 = doc.add_paragraph()
+    h1.paragraph_format.space_before = Pt(2)
+    h1.paragraph_format.space_after = Pt(4)
+    h1.paragraph_format.keep_with_next = True
+    style_run(h1.add_run("1. Event Overview"), size_pt=12, bold=True, color=NAVY_RGB)
+
+    audience_line = info["audience_str"]
+    if info["audience_breakdown"]:
+        audience_line = f"{audience_line} ({info['audience_breakdown']})"
+
+    overview_rows = [
+        ("Event Name", info["event_name"]),
+        ("Organized By", info["organizer"]),
+        ("Date and Venue", info["location_time"]),
+        ("Estimated Attendance", f"About {info['participants']} participants"),
+        ("Audience Profile", audience_line),
+        ("Partnership Role", role_title),
+    ]
+    t1 = doc.add_table(rows=len(overview_rows), cols=2)
+    t1.alignment = WD_TABLE_ALIGNMENT.CENTER
+    set_table_borders(t1, BORDER_HEX, sz="4")
+    set_table_col_widths(t1, [2.05, 4.82])
+    for i, (label, val) in enumerate(overview_rows):
+        c0, c1 = t1.cell(i, 0), t1.cell(i, 1)
+        set_cell_shading(c0, LIGHT_BG_HEX)
+        set_cell_padding(c0, top=55, bottom=55, left=100, right=90)
+        set_cell_padding(c1, top=55, bottom=55, left=100, right=100)
+        c0.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+        c1.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+
+        p0 = c0.paragraphs[0]
+        p0.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        p0.paragraph_format.space_after = Pt(0)
+        p0.paragraph_format.line_spacing = 1.12
+        style_run(p0.add_run(label), size_pt=12, bold=True, color=TEXT_RGB)
+
+        p1 = c1.paragraphs[0]
+        p1.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        p1.paragraph_format.space_after = Pt(0)
+        p1.paragraph_format.line_spacing = 1.12
+        style_run(p1.add_run(val), size_pt=12, color=TEXT_RGB, set_cs=False)
+
+    # Section 2: Give & Take Table
+    h2 = doc.add_paragraph()
+    h2.paragraph_format.space_before = Pt(12)
+    h2.paragraph_format.space_after = Pt(4)
+    h2.paragraph_format.keep_with_next = True
+    style_run(h2.add_run("2. Partnership Scope"), size_pt=12, bold=True, color=NAVY_RGB)
+
+    t2 = doc.add_table(rows=2, cols=2)
+    t2.alignment = WD_TABLE_ALIGNMENT.CENTER
+    set_table_borders(t2, BORDER_HEX, sz="4")
+    set_table_col_widths(t2, [2.82, 4.05])
+
+    for idx, htext in enumerate(["What We Request", "What We Provide"]):
+        hc = t2.cell(0, idx)
+        set_cell_shading(hc, NAVY_HEX)
+        set_cell_padding(hc, top=65, bottom=65, left=100, right=100)
+        hp = hc.paragraphs[0]
+        hp.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        hp.paragraph_format.space_after = Pt(0)
+        style_run(hp.add_run(htext), size_pt=12, bold=True, color=WHITE_RGB)
+
+    req_cell, del_cell = t2.cell(1, 0), t2.cell(1, 1)
+    set_cell_padding(req_cell, top=75, bottom=75, left=100, right=100)
+    set_cell_padding(del_cell, top=75, bottom=75, left=100, right=100)
+
+    reqs = [clean_plain_text(x) for x in data.get("requirements", []) if clean_plain_text(x)]
+    if not reqs:
+        reqs = [info["specific_demand"] or "In-kind or financial support as agreed"]
+    for j, item in enumerate(reqs):
+        rp = req_cell.paragraphs[0] if j == 0 else req_cell.add_paragraph()
+        rp.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        rp.paragraph_format.space_after = Pt(4 if j < len(reqs) - 1 else 0)
+        rp.paragraph_format.line_spacing = 1.15
+        style_run(rp.add_run(f"- {item}"), size_pt=12, color=TEXT_RGB)
+
+    dels = [clean_plain_text(x) for x in data.get("deliverables", []) if clean_plain_text(x)]
+    for j, item in enumerate(dels):
+        dp = del_cell.paragraphs[0] if j == 0 else del_cell.add_paragraph()
+        dp.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        dp.paragraph_format.space_after = Pt(4 if j < len(dels) - 1 else 0)
+        dp.paragraph_format.line_spacing = 1.15
+        style_run(dp.add_run(f"- {item}"), size_pt=12, color=TEXT_RGB)
+
+    # Closing note (Justified, 12 pt)
+    p_close = doc.add_paragraph()
+    p_close.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    p_close.paragraph_format.space_before = Pt(12)
+    p_close.paragraph_format.space_after = Pt(12)
+    p_close.paragraph_format.line_spacing = 1.15
+    style_run(
+        p_close.add_run(
+            "We are open to adjusting the details above to match your team's plans. "
+            "Please let us know if a short call or meeting works for you."
+        ),
+        size_pt=12,
+        color=TEXT_RGB,
+    )
+
+    # Contact & Optional Confirmation Block
+    st_sig = doc.add_table(rows=1, cols=2)
+    st_sig.alignment = WD_TABLE_ALIGNMENT.CENTER
+    remove_table_borders(st_sig)
+    set_table_col_widths(st_sig, [3.97, 2.90])
+    sc0, sc1 = st_sig.cell(0, 0), st_sig.cell(0, 1)
+    set_cell_padding(sc0, top=0, bottom=0, left=0, right=80)
+    set_cell_padding(sc1, top=0, bottom=0, left=80, right=0)
+
+    p_sig_h = sc0.paragraphs[0]
+    p_sig_h.paragraph_format.space_after = Pt(3)
+    style_run(p_sig_h.add_run("Contact Person"), size_pt=12, bold=True, color=NAVY_RGB)
+
+    p_sig = sc0.add_paragraph()
+    p_sig.paragraph_format.space_after = Pt(0)
+    p_sig.paragraph_format.line_spacing = 1.15
+    sig_lines = []
+    if info["contact_name"]:
+        sig_lines.append((info["contact_name"], True))
+    if info["contact_role"]:
+        sig_lines.append((info["contact_role"], False))
+    sig_lines.append((info["organizer"], False))
+    if info["contact_phone"]:
+        sig_lines.append((f"Phone: {info['contact_phone']}", False))
+    if info["contact_email"]:
+        sig_lines.append((f"Email: {info['contact_email']}", False))
+    for k, (txt, is_b) in enumerate(sig_lines):
+        suffix = "\n" if k < len(sig_lines) - 1 else ""
+        style_run(p_sig.add_run(txt + suffix), size_pt=12, bold=is_b, color=TEXT_RGB)
+
+    p_ack = sc1.paragraphs[0]
+    p_ack.paragraph_format.space_after = Pt(30)
+    style_run(p_ack.add_run("Partner Confirmation (Optional)"), size_pt=12, bold=True, color=MUTED_RGB)
+    p_line = sc1.add_paragraph()
+    p_line.paragraph_format.space_after = Pt(0)
+    p_line.paragraph_format.line_spacing = 1.15
+    style_run(
+        p_line.add_run("___________________________\nName, Designation and Seal"),
+        size_pt=11,
+        color=MUTED_RGB,
+    )
+
+    out = io.BytesIO()
+    doc.save(out)
+    out.seek(0)
+    return out.getvalue()
+
+
+def create_outreach_docx(data, info):
+    doc = Document()
+    configure_normal_style(doc)
+
+    section = doc.sections[0]
+    section.page_width = Inches(8.27)
+    section.page_height = Inches(11.69)
+    section.left_margin = Inches(0.7)
+    section.right_margin = Inches(0.7)
+    section.top_margin = Inches(0.65)
+    section.bottom_margin = Inches(0.65)
+
+    p_title = doc.add_paragraph()
+    p_title.paragraph_format.space_after = Pt(4)
+    style_run(
+        p_title.add_run("Internal Team File: Sponsor List, Emails and Call Script"),
+        size_pt=14,
+        bold=True,
+        color=NAVY_RGB,
+    )
+    add_paragraph_border(p_title, "bottom", NAVY_HEX, sz="8", space="4")
+
+    p_warn = doc.add_paragraph()
+    p_warn.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    p_warn.paragraph_format.space_before = Pt(6)
+    p_warn.paragraph_format.space_after = Pt(10)
+    p_warn.paragraph_format.line_spacing = 1.15
+    style_run(
+        p_warn.add_run(
+            "সতর্কতা: এই ফাইলটি শুধু আয়োজক টিমের জন্য। স্পন্সরকে শুধু আলাদা Proposal ফাইলটি পাঠাবেন। "
+            "ইমেইল পাঠানোর আগে নিচের Google ও LinkedIn লিংক দিয়ে প্রতিটি ব্র্যান্ডের মূল কোম্পানি ও সঠিক মার্কেটিং ইমেইল যাচাই করে নিন।"
+        ),
+        size_pt=12,
+        color=WARN_RGB,
+        set_cs=False,
+    )
+
+    companies = data.get("companies", [])
+    pt_head = doc.add_paragraph()
+    pt_head.paragraph_format.space_before = Pt(4)
+    pt_head.paragraph_format.space_after = Pt(4)
+    pt_head.paragraph_format.keep_with_next = True
+    style_run(
+        pt_head.add_run(f"1. Target Company List ({clean_plain_text(data.get('sponsorship_title', ''))})"),
+        size_pt=12,
+        bold=True,
+        color=NAVY_RGB,
+    )
+
+    tbl = doc.add_table(rows=len(companies) + 1, cols=4)
+    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+    set_table_borders(tbl, BORDER_HEX, sz="4")
+    set_table_col_widths(tbl, [0.95, 1.65, 2.62, 1.65])
+
+    for i, htxt in enumerate(["Priority", "Brand / Company", "Reason", "Search Links"]):
+        c = tbl.cell(0, i)
+        set_cell_shading(c, NAVY_HEX)
+        set_cell_padding(c, top=60, bottom=60, left=75, right=75)
+        p = c.paragraphs[0]
+        p.paragraph_format.space_after = Pt(0)
+        style_run(p.add_run(htxt), size_pt=12, bold=True, color=WHITE_RGB)
+
+    for row_idx, comp in enumerate(companies, start=1):
+        c0, c1, c2, c3 = [tbl.cell(row_idx, k) for k in range(4)]
+        for cc in (c0, c1, c2, c3):
+            set_cell_padding(cc, top=55, bottom=55, left=75, right=75)
+            cc.vertical_alignment = WD_ALIGN_VERTICAL.TOP
+
+        p0 = c0.paragraphs[0]
+        p0.paragraph_format.space_after = Pt(0)
+        style_run(p0.add_run(clean_plain_text(comp.get("priority", ""))), size_pt=12, color=TEXT_RGB)
+
+        brand_label = clean_plain_text(comp.get("brand_name", ""))
+        parent_label = clean_plain_text(comp.get("parent_company", ""))
+        p1 = c1.paragraphs[0]
+        p1.paragraph_format.space_after = Pt(0)
+        p1.paragraph_format.line_spacing = 1.12
+        style_run(p1.add_run(brand_label), size_pt=12, bold=True, color=TEXT_RGB)
+        if parent_label:
+            style_run(p1.add_run(f"\n({parent_label})"), size_pt=11, color=MUTED_RGB)
+
+        p2 = c2.paragraphs[0]
+        p2.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        p2.paragraph_format.space_after = Pt(0)
+        p2.paragraph_format.line_spacing = 1.15
+        style_run(
+            p2.add_run(clean_plain_text(comp.get("fit_reason_bn", ""))),
+            size_pt=12,
+            color=TEXT_RGB,
+            set_cs=False,
+        )
+
+        g_url = f"https://www.google.com/search?q={quote_plus(comp.get('google_query', brand_label + ' Bangladesh head office marketing email phone'))}"
+        l_url = f"https://www.linkedin.com/search/results/people/?keywords={quote_plus(comp.get('linkedin_query', (parent_label or brand_label) + ' Bangladesh Marketing Manager'))}"
+        p_links = c3.paragraphs[0]
+        p_links.paragraph_format.space_after = Pt(0)
+        p_links.paragraph_format.line_spacing = 1.25
+        add_hyperlink(p_links, "Google Search", g_url, color_hex=NAVY_HEX, size_pt=12)
+        style_run(p_links.add_run("\n"), size_pt=12)
+        add_hyperlink(p_links, "LinkedIn Team", l_url, color_hex=NAVY_HEX, size_pt=12)
+
+    # Individual Emails
+    sig_text = build_signature_block(
+        info["contact_name"], info["contact_role"], info["organizer"], info["contact_phone"], info["contact_email"]
+    )
+    doc.add_page_break()
+    eh = doc.add_paragraph()
+    eh.paragraph_format.space_after = Pt(6)
+    eh.paragraph_format.keep_with_next = True
+    style_run(
+        eh.add_run("2. Individual Emails (Copy, Paste and Attach the Proposal)"),
+        size_pt=13,
+        bold=True,
+        color=NAVY_RGB,
+    )
+    add_paragraph_border(eh, "bottom", NAVY_HEX, sz="8", space="3")
+
+    for idx, comp in enumerate(companies, start=1):
+        ph = doc.add_paragraph()
+        ph.paragraph_format.space_before = Pt(12)
+        ph.paragraph_format.space_after = Pt(3)
+        ph.paragraph_format.keep_with_next = True
+        add_paragraph_border(ph, "bottom", BORDER_HEX, sz="6", space="2")
+        style_run(
+            ph.add_run(f"Email {idx}: {clean_plain_text(comp.get('brand_name', ''))} ({clean_plain_text(comp.get('priority', ''))})"),
+            size_pt=12,
+            bold=True,
+            color=NAVY_RGB,
+        )
+
+        p_meta = doc.add_paragraph()
+        p_meta.paragraph_format.space_after = Pt(6)
+        p_meta.paragraph_format.line_spacing = 1.15
+        p_meta.paragraph_format.keep_with_next = True
+        style_run(p_meta.add_run("Subject: "), size_pt=12, bold=True, color=TEXT_RGB)
+        style_run(p_meta.add_run(clean_plain_text(comp.get("email_subject", ""))), size_pt=12, color=TEXT_RGB)
+        style_run(p_meta.add_run("\nAttachment: Sponsorship_Proposal.docx"), size_pt=12, italic=True, color=MUTED_RGB)
+
+        body = clean_plain_text(comp.get("email_body", ""))
+        for block in re.split(r"\n\s*\n", body):
+            block_text = block.strip()
+            if not block_text:
+                continue
+            pb = doc.add_paragraph()
+            pb.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+            pb.paragraph_format.space_after = Pt(5)
+            pb.paragraph_format.line_spacing = 1.15
+            style_run(pb.add_run(block_text), size_pt=12, color=TEXT_RGB)
+
+        ps = doc.add_paragraph()
+        ps.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        ps.paragraph_format.space_before = Pt(2)
+        ps.paragraph_format.space_after = Pt(8)
+        ps.paragraph_format.line_spacing = 1.15
+        style_run(ps.add_run(sig_text), size_pt=12, color=TEXT_RGB)
+
+    # Call Script
+    ch = doc.add_paragraph()
+    ch.paragraph_format.space_before = Pt(14)
+    ch.paragraph_format.space_after = Pt(4)
+    ch.paragraph_format.keep_with_next = True
+    add_paragraph_border(ch, "bottom", BORDER_HEX, sz="6", space="2")
+    style_run(
+        ch.add_run("3. ৩০ সেকেন্ডের ফোন কল স্ক্রিপ্ট"),
+        size_pt=12,
+        bold=True,
+        color=NAVY_RGB,
+        set_cs=False,
+    )
+
+    p_call = doc.add_paragraph()
+    p_call.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    p_call.paragraph_format.space_after = Pt(0)
+    p_call.paragraph_format.line_spacing = 1.2
+    style_run(
+        p_call.add_run(clean_plain_text(data.get("call_script_bn", ""))),
+        size_pt=12,
+        color=TEXT_RGB,
+        set_cs=False,
+    )
+
+    out = io.BytesIO()
+    doc.save(out)
+    out.seek(0)
+    return out.getvalue()
+
+
+def parse_json_response(raw_text):
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    return json.loads(cleaned)
+
+
+# ---------------- Streamlit UI ----------------
+
+st.set_page_config(page_title="Campus Sponsor AI", page_icon="📄", layout="wide")
+st.title("Campus Event Sponsorship Agent")
+st.markdown("স্পন্সর লিস্ট, প্রতিটি কোম্পানির জন্য আলাদা ইমেইল, ১-ক্লিক কন্টাক্ট লিংক এবং ২টি আলাদা Word ফাইল (.docx)।")
+
+with st.sidebar:
+    st.header("সেটআপ")
+    api_key = st.text_input("আপনার Gemini API Key দিন:", type="password")
+    st.caption("Google AI Studio থেকে পাওয়া API Key এখানে বসান।")
+    st.divider()
+    st.markdown("**প্রপোজাল লোগো (সর্বোচ্চ ৩টি, ঐচ্ছিক)**")
+    logo_1 = st.file_uploader("লোগো ১ (যেমন: IUBAT)", type=["png", "jpg", "jpeg", "webp"], key="logo1")
+    logo_2 = st.file_uploader("লোগো ২ (যেমন: Civil Dept.)", type=["png", "jpg", "jpeg", "webp"], key="logo2")
+    logo_3 = st.file_uploader("লোগো ৩ (যেমন: ICES)", type=["png", "jpg", "jpeg", "webp"], key="logo3")
+    st.caption("লোগো না দিলেও পরিষ্কার হেডারসহ ফাইল তৈরি হবে।")
+
+with st.form("event_form"):
+    st.subheader("১. প্রোগ্রাম ও আয়োজকের তথ্য")
+    col1, col2 = st.columns(2)
+    with col1:
+        event_name = st.text_input("প্রোগ্রামের নাম", value="Department of Civil Engineering Picnic 2027")
+        organizer = st.text_input(
+            "আয়োজক (Organized By)",
+            value="Department of Civil Engineering, IUBAT & IUBAT Civil Engineering Society (ICES)",
+        )
+        participants = st.number_input(
+            "মোট আনুমানিক পার্টিসিপেন্ট (সংখ্যা)",
+            min_value=50,
+            max_value=10000,
+            value=1200,
+            step=50,
+        )
+    with col2:
+        location_time = st.text_input("লোকেশন ও সময়", value="Fantasy Kingdom, February 2027")
+        category = st.selectbox(
+            "কোন ধরনের স্পন্সর খুঁজছেন?",
+            [
+                "Beverage / Hydration (পানি ও ড্রিংকস)",
+                "T-Shirt / Apparel (টি-শার্ট)",
+                "Snacks / Refreshment (সকালের নাস্তা)",
+                "Cash / Title Sponsor",
+                "অন্যান্য",
+            ],
+        )
+        specific_demand = st.text_input(
+            "আপনার নির্দিষ্ট ডিমান্ড (ঐচ্ছিক)",
+            value="২৫০০ বোতল ৫০০ মিলি পানি অথবা ১২০০ পিস ড্রিংকস",
+        )
+
+    st.markdown("**পার্টিসিপেন্টদের ধরন ও বিবরণ**")
+    p_col1, p_col2 = st.columns(2)
+    with p_col1:
+        audience_types = st.multiselect(
+            "কে কে থাকছেন?",
+            [
+                "Engineering Students",
+                "University Students (All Depts)",
+                "Alumni (Working Professionals)",
+                "Faculty Members",
+                "Guests / Industry Experts",
+            ],
+            default=["Engineering Students", "Alumni (Working Professionals)"],
+        )
+    with p_col2:
+        audience_breakdown = st.text_input(
+            "আনুমানিক ব্রেকডাউন / নোট (ঐচ্ছিক)",
+            value="প্রায় ১১০০ ইঞ্জিনিয়ারিং স্টুডেন্ট এবং প্রায় ১০০ অ্যালুমনাই (অ্যালুমনাই সংখ্যা এখনো চূড়ান্ত নয়)",
+        )
+
+    st.markdown("**২. যোগাযোগের তথ্য (প্রপোজাল ও ইমেইলের নিচে বসবে)**")
+    c_col1, c_col2 = st.columns(2)
+    with c_col1:
+        contact_name = st.text_input("আপনার নাম", placeholder="যেমন: Nahidul Islam")
+        contact_role = st.text_input("পদবি", placeholder="যেমন: Convenor / Advisor, Organizing Committee")
+    with c_col2:
+        contact_phone = st.text_input("ফোন নম্বর", placeholder="যেমন: +880 1XXX-XXXXXX")
+        contact_email = st.text_input("ইমেইল ঠিকানা", placeholder="যেমন: example@iubat.edu")
+
+    submitted = st.form_submit_button("স্পন্সর লিস্ট, আলাদা ইমেইল ও Word ফাইল তৈরি করুন", use_container_width=True)
+
+if submitted:
+    if not api_key:
+        st.error("বাম পাশের সাইডবারে আপনার Gemini API Key দিন।")
+    else:
+        with st.spinner("তৈরি হচ্ছে..."):
+            try:
+                client = genai.Client(api_key=api_key.strip())
+                audience_str = ", ".join(audience_types) if audience_types else "University Students"
+
+                prompt = f"""
+You write practical sponsorship proposals and outreach emails for university events in Bangladesh.
+
+Event Details:
+- Event Name: {event_name}
+- Organized By: {organizer}
+- Total Estimated Participants: {participants}
+- Audience Profile: {audience_str}
+- Audience Breakdown / Notes: {audience_breakdown}
+- Location & Time: {location_time}
+- Target Sponsor Category: {category}
+- Specific Demand: {specific_demand}
+
+STRICT WRITING RULES (follow every rule):
+1. Level: Clear B2-level English. Short, direct sentences with common words. A real university faculty member or student organizer should sound natural reading it out loud.
+2. Zero exaggeration and zero AI-style polish: Do not inflate small facts, do not flatter the company with empty praise, and do not add dramatic claims. Every sentence and every word must earn its place.
+3. Banned words and phrases: "I hope this email finds you well", "flagship", "groundbreaking", "unparalleled", "vibrant", "high-energy", "fantastic", "incredible", "amazing", "exciting", "thrilling", "seamlessly", "leverage", "synergy", "elevate", "unlock", "dynamic", "unique opportunity", "thriving", "massive", "immense", "esteemed", "prestigious", "delve", "testament", "paramount", "vital", "crucial", "pivotal", "landscape", "foster", "empower", "game-changer", "reaching out to explore".
+4. Facts and tentative numbers: If the breakdown marks any group (such as Alumni) as not finalized, state it carefully (for example: "including invited alumni who work in the industry") rather than promising a fixed count.
+5. Honesty about companies: List 6 to 7 real, well-known brands operating in Bangladesh across "1st Priority" (2-3), "2nd Priority" (2), and "3rd Priority" (2). Never invent emails or phone numbers. If you are not sure of a brand's current parent company, write "Verify parent company" instead of guessing or mixing two unrelated groups.
+6. Format of email_body: Plain English text only. No markdown asterisks, no brackets like [Your Name], no "Best regards" or signature at the end (the app adds the signature). Start with "Dear [Brand] Marketing Team," and keep each email short (about 110 to 150 words) and specific to that brand.
+7. Bengali text ("fit_reason_bn" and "call_script_bn"): Plain, polite, natural Bengali. Avoid exaggerated words (no "দারুণ", "অবিশ্বাস্য", "চমৎকার সুযোগ").
+
+Return strictly valid JSON with this exact schema:
+{{
+  "sponsorship_title": "Simple official role title in English (e.g., Official Hydration Partner)",
+  "executive_summary": "2 to 3 short B2 sentences stating what the event is, who is attending, and why we are inviting a partner.",
+  "requirements": [
+    "Clear concrete request 1 in plain English",
+    "Alternative request 2 if applicable"
+  ],
+  "deliverables": [
+    "Specific benefit 1 in plain English (e.g., product distribution, banner placement, logo use, post-event mention)",
+    "Specific benefit 2 in plain English",
+    "Specific benefit 3 in plain English",
+    "Specific benefit 4 in plain English"
+  ],
+  "companies": [
+    {{
+      "priority": "1st Priority",
+      "brand_name": "Exact Brand Name",
+      "parent_company": "Parent Company in Bangladesh or Verify parent company",
+      "fit_reason_bn": "১টি সহজ বাক্যে কেন এই ইভেন্টে মানায় (বাংলায়)",
+      "google_query": "Brand Name Bangladesh head office marketing email phone",
+      "linkedin_query": "Company Name Bangladesh Brand Manager Marketing",
+      "email_subject": "Short plain subject line with role, event name, and year",
+      "email_body": "Short, natural B2 English email addressed to this brand's team (no closing/signature)."
+    }}
+  ],
+  "call_script_bn": "ইমেইল পাঠানোর পর ফোনে কথা বলার জন্য ৩০ সেকেন্ডের সহজ ও ভদ্র বাংলা স্ক্রিপ্ট।"
+}}
+"""
+                models_to_try = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-3.1-flash-lite-preview"]
+                response = None
+                last_err = None
+                for m_name in models_to_try:
+                    try:
+                        response = client.models.generate_content(
+                            model=m_name,
+                            contents=prompt,
+                            config=types.GenerateContentConfig(
+                                response_mime_type="application/json",
+                                temperature=0.3,
+                            ),
+                        )
+                        st.caption(f"Used model: {m_name}")
+                        break
+                    except Exception as err:
+                        last_err = err
+                        err_text = str(err)
+                        if any(code in err_text for code in ("503", "500", "429", "UNAVAILABLE", "INTERNAL", "RESOURCE_EXHAUSTED")):
+                            continue
+                        raise
+                if response is None:
+                    raise last_err
+
+                data = parse_json_response(response.text)
+                logo_items = [f.getvalue() for f in [logo_1, logo_2, logo_3] if f is not None]
+                info = {
+                    "event_name": event_name.strip(),
+                    "organizer": organizer.strip(),
+                    "participants": participants,
+                    "location_time": location_time.strip(),
+                    "category": category,
+                    "specific_demand": specific_demand.strip(),
+                    "audience_str": audience_str,
+                    "audience_breakdown": audience_breakdown.strip(),
+                    "contact_name": contact_name.strip(),
+                    "contact_role": contact_role.strip(),
+                    "contact_phone": contact_phone.strip(),
+                    "contact_email": contact_email.strip(),
+                }
+
+                proposal_bytes = create_proposal_docx(data, info, logo_items)
+                outreach_bytes = create_outreach_docx(data, info)
+                safe_cat = re.sub(r"[^A-Za-z0-9_-]+", "_", category.split()[0]).strip("_") or "Event"
+
+                st.session_state["sponsor_result"] = {
+                    "data": data,
+                    "info": info,
+                    "proposal_bytes": proposal_bytes,
+                    "outreach_bytes": outreach_bytes,
+                    "safe_cat": safe_cat,
+                }
+            except Exception as e:
+                st.error(f"একটি সমস্যা হয়েছে: {e}")
+
+# ---------------- Output Display ----------------
+
+if "sponsor_result" in st.session_state:
+    res = st.session_state["sponsor_result"]
+    data = res["data"]
+    info = res["info"]
+
+    st.success("ফাইল দুটি তৈরি হয়ে গেছে।")
+    st.warning("পাঠানোর আগে Google লিংক দিয়ে প্রতিটি ব্র্যান্ডের মূল কোম্পানি ও সঠিক মার্কেটিং ইমেইল যাচাই করে নিন।")
+
+    d1, d2 = st.columns(2)
+    with d1:
+        st.download_button(
+            label="১. Proposal ডাউনলোড করুন (স্পন্সরকে পাঠানোর জন্য)",
+            data=res["proposal_bytes"],
+            file_name=f"Sponsorship_Proposal_{res['safe_cat']}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            use_container_width=True,
+            key="dl_proposal",
+        )
+    with d2:
+        st.download_button(
+            label="২. আলাদা ইমেইল ও কল স্ক্রিপ্ট ডাউনলোড করুন (টিমের জন্য)",
+            data=res["outreach_bytes"],
+            file_name=f"Team_Outreach_Emails_{res['safe_cat']}.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            use_container_width=True,
+            key="dl_outreach",
+        )
+
+    st.divider()
+    st.subheader(f"সাজেস্টেড টাইটেল: {clean_plain_text(data.get('sponsorship_title', ''))}")
+
+    sig_preview = build_signature_block(
+        info["contact_name"], info["contact_role"], info["organizer"], info["contact_phone"], info["contact_email"]
+    )
+    for idx, comp in enumerate(data.get("companies", []), start=1):
+        brand_lbl = clean_plain_text(comp.get("brand_name", ""))
+        parent_lbl = clean_plain_text(comp.get("parent_company", ""))
+        g_url = f"https://www.google.com/search?q={quote_plus(comp.get('google_query', brand_lbl))}"
+        l_url = f"https://www.linkedin.com/search/results/people/?keywords={quote_plus(comp.get('linkedin_query', parent_lbl or brand_lbl))}"
+        with st.expander(f"{idx}. [{clean_plain_text(comp.get('priority', ''))}] {brand_lbl} — {parent_lbl}"):
+            st.write(f"**কেন মানায়:** {clean_plain_text(comp.get('fit_reason_bn', ''))}")
+            st.markdown(f"[Google Search]({g_url})  |  [LinkedIn Team]({l_url})")
+            st.markdown(f"**Subject:** `{clean_plain_text(comp.get('email_subject', ''))}`")
+            st.text_area(
+                "ইমেইল (কপি করে Proposal অ্যাটাচ করুন)",
+                value=f"{clean_plain_text(comp.get('email_body', ''))}\n\n{sig_preview}",
+                height=210,
+                key=f"email_preview_{idx}",
+            )
+
+    with st.expander("৩০ সেকেন্ডের ফোন কল স্ক্রিপ্ট (বাংলা)"):
+        st.write(clean_plain_text(data.get("call_script_bn", "")))
