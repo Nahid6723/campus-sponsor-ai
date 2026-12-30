@@ -7,7 +7,7 @@ from urllib.parse import quote_plus
 import streamlit as st
 from google import genai
 from google.genai import types
-from PIL import Image
+from PIL import Image, ImageEnhance
 from docx import Document
 from docx.shared import Inches, Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -19,14 +19,16 @@ from docx.oxml.ns import nsdecls, qn
 # ---------------- Document Style & AI Settings ----------------
 
 FONT_NAME = "Times New Roman"
-NAVY_HEX = "1B365D"
-LIGHT_BG_HEX = "F4F6F9"
-BORDER_HEX = "CBD5E1"
-MUTED_HEX = "4B5563"
+PRIMARY_HEX = "1B5E3F"     # IUBAT-inspired deep academic green
+ACCENT_HEX = "1E5D63"      # Subtle slate-teal accent
+GOLD_HEX = "C98A2B"        # Restrained warm gold hairline
+LIGHT_BG_HEX = "EFF5F1"    # Soft sage tint for table label cells
+BORDER_HEX = "C9DAD0"
+MUTED_HEX = "4B5B53"
 
-NAVY_RGB = RGBColor(0x1B, 0x36, 0x5D)
-TEXT_RGB = RGBColor(0x1F, 0x29, 0x37)
-MUTED_RGB = RGBColor(0x4B, 0x55, 0x63)
+PRIMARY_RGB = RGBColor(0x1B, 0x5E, 0x3F)
+TEXT_RGB = RGBColor(0x1C, 0x2B, 0x24)
+MUTED_RGB = RGBColor(0x4B, 0x5B, 0x53)
 WHITE_RGB = RGBColor(0xFF, 0xFF, 0xFF)
 WARN_RGB = RGBColor(0x99, 0x1B, 0x1B)
 
@@ -55,6 +57,12 @@ AUTH_ERROR_CODES = (
     "UNAUTHENTICATED",
     "API_KEY_INVALID",
 )
+
+HEADER_MODES = {
+    "Full-Width Letterhead Banner (১টি চওড়া প্যাড ছবি — সেরা)": "banner",
+    "Classic Official Pad (বামে-ডানে ২টি লোগো + মাঝে নাম)": "classic",
+    "Centered Academic Header (সর্বোচ্চ ৩টি লোগো + নিচে নাম)": "centered",
+}
 
 CATEGORY_CONFIG = {
     "Title Sponsor — Civil & Construction (Navana, Concord, GPH, Anwar, bti ইত্যাদি)": {
@@ -294,6 +302,211 @@ STRICT WRITING RULES (follow every rule):
 8. Output format: Return strictly valid JSON only matching the requested schema, with no extra text or markdown fences."""
 
 
+# ---------------- UI Styling ----------------
+
+def inject_custom_css():
+    st.markdown(
+        """
+        <style>
+        .block-container {
+            max-width: 1080px;
+            padding-top: 1.4rem;
+            padding-bottom: 2.5rem;
+        }
+        [data-testid="stSidebar"] {
+            border-right: 1px solid #CFE0D6;
+        }
+        .hero-banner {
+            background: linear-gradient(125deg, #145336 0%, #1B6B46 58%, #1E5D63 100%);
+            color: #FFFFFF;
+            padding: 1.35rem 1.75rem;
+            border-radius: 14px;
+            border-bottom: 4px solid #C98A2B;
+            box-shadow: 0 6px 20px rgba(20, 83, 54, 0.12);
+            margin-bottom: 1.25rem;
+        }
+        .hero-eyebrow {
+            font-size: 0.78rem;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #D9EDE2;
+            margin: 0 0 0.3rem 0;
+        }
+        .hero-title {
+            font-size: 1.75rem;
+            font-weight: 700;
+            line-height: 1.22;
+            color: #FFFFFF;
+            margin: 0 0 0.4rem 0;
+        }
+        .hero-sub {
+            font-size: 0.96rem;
+            color: #EAF5EE;
+            margin: 0 0 0.85rem 0;
+            line-height: 1.45;
+        }
+        .hero-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+        }
+        .hero-tag {
+            background: rgba(255, 255, 255, 0.14);
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            color: #FFFFFF;
+            font-size: 0.78rem;
+            font-weight: 500;
+            padding: 0.2rem 0.65rem;
+            border-radius: 999px;
+        }
+        .login-shell {
+            max-width: 520px;
+            margin: 1.8rem auto 0.6rem auto;
+        }
+        [data-testid="stForm"] {
+            background: #FFFFFF;
+            border: 1px solid #CFE0D6;
+            border-top: 4px solid #1B6B46;
+            border-radius: 14px;
+            padding: 1.35rem 1.5rem 1.45rem 1.5rem;
+            box-shadow: 0 4px 16px rgba(20, 83, 54, 0.06);
+        }
+        .section-heading {
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: #145336;
+            border-bottom: 1.5px solid #DCE8E1;
+            padding-bottom: 0.35rem;
+            margin: 0.45rem 0 0.7rem 0;
+        }
+        .section-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 1.45rem;
+            height: 1.45rem;
+            border-radius: 6px;
+            background: #1B6B46;
+            color: #FFFFFF;
+            font-size: 0.82rem;
+            font-weight: 700;
+        }
+        .section-badge.teal {
+            background: #1E5D63;
+        }
+        .section-badge.gold {
+            background: #B57A22;
+        }
+        .summary-card {
+            background: #FFFFFF;
+            border: 1px solid #CFE0D6;
+            border-left: 4px solid #1B6B46;
+            border-radius: 10px;
+            padding: 0.7rem 0.95rem;
+            margin-bottom: 0.65rem;
+        }
+        .summary-card.teal {
+            border-left-color: #1E5D63;
+        }
+        .summary-card.gold {
+            border-left-color: #C98A2B;
+        }
+        .summary-label {
+            font-size: 0.78rem;
+            color: #4B5B53;
+            margin: 0 0 0.15rem 0;
+        }
+        .summary-value {
+            font-size: 1.02rem;
+            font-weight: 700;
+            color: #145336;
+            margin: 0;
+        }
+        .sidebar-note {
+            background: #FFFFFF;
+            border: 1px solid #CFE0D6;
+            border-left: 3px solid #1E5D63;
+            border-radius: 8px;
+            padding: 0.55rem 0.75rem;
+            font-size: 0.82rem;
+            color: #2B3B33;
+            margin-bottom: 0.6rem;
+        }
+        [data-testid="stFormSubmitButton"] button {
+            background: #1B6B46;
+            color: #FFFFFF;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            padding: 0.6rem 1rem;
+        }
+        [data-testid="stFormSubmitButton"] button:hover {
+            background: #145336;
+            color: #FFFFFF;
+        }
+        [data-testid="stDownloadButton"] button[kind="primary"] {
+            background: #1B6B46;
+            color: #FFFFFF;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+        }
+        [data-testid="stDownloadButton"] button[kind="primary"]:hover {
+            background: #145336;
+        }
+        [data-testid="stDownloadButton"] button[kind="secondary"] {
+            background: #1E5D63;
+            color: #FFFFFF;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+        }
+        [data-testid="stDownloadButton"] button[kind="secondary"]:hover {
+            background: #17494E;
+            color: #FFFFFF;
+        }
+        [data-testid="stExpander"] {
+            background: #FFFFFF;
+            border: 1px solid #CFE0D6;
+            border-radius: 10px;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_hero_banner():
+    st.markdown(
+        """
+        <div class="hero-banner">
+          <p class="hero-eyebrow">University Event Outreach Suite</p>
+          <h1 class="hero-title">Campus Event Sponsorship Agent</h1>
+          <p class="hero-sub">যেকোনো ডিপার্টমেন্ট, ক্লাব বা অফিসের জন্য স্পন্সর তালিকা, আলাদা ইমেইল, ১-ক্লিক কন্টাক্ট লিংক ও অফিসিয়াল প্যাড-স্টাইলের ২টি Word ফাইল (.docx)।</p>
+          <div class="hero-tags">
+            <span class="hero-tag">Title Sponsor & 15+ Categories</span>
+            <span class="hero-tag">Official Letterhead Templates</span>
+            <span class="hero-tag">B2 Natural English</span>
+            <span class="hero-tag">Auto-Trimmed Logos</span>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_section_heading(badge_num, title, tone="green"):
+    cls = f"section-badge {tone}" if tone != "green" else "section-badge"
+    st.markdown(
+        f'<div class="section-heading"><span class="{cls}">{badge_num}</span><span>{title}</span></div>',
+        unsafe_allow_html=True,
+    )
+
+
 # ---------------- Secrets & Auth Helpers ----------------
 
 def get_secret(key, default=""):
@@ -311,11 +524,14 @@ def require_password():
     if st.session_state.get("authenticated", False):
         return True
 
-    st.title("Campus Event Sponsorship Agent")
-    st.info("অ্যাপটি ব্যবহার করতে পাসওয়ার্ড দিন।")
+    st.markdown('<div class="login-shell">', unsafe_allow_html=True)
+    render_hero_banner()
     with st.form("login_form"):
-        entered_password = st.text_input("পাসওয়ার্ড", type="password")
+        st.markdown("**অ্যাপটি ব্যবহার করতে পাসওয়ার্ড দিন**")
+        entered_password = st.text_input("পাসওয়ার্ড", type="password", label_visibility="collapsed", placeholder="Password লিখুন...")
         login_btn = st.form_submit_button("প্রবেশ করুন", use_container_width=True)
+    st.markdown("</div>", unsafe_allow_html=True)
+
     if login_btn:
         if hmac.compare_digest(
             entered_password.encode("utf-8"),
@@ -328,7 +544,48 @@ def require_password():
     st.stop()
 
 
-# ---------------- Word Formatting Helpers ----------------
+# ---------------- Image & Word Formatting Helpers ----------------
+
+def composite_on_white(img):
+    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+        rgba = img.convert("RGBA")
+        bg = Image.new("RGB", rgba.size, (255, 255, 255))
+        bg.paste(rgba, mask=rgba.split()[3])
+        return bg
+    return img.convert("RGB")
+
+
+def trim_image_whitespace(img, threshold=244, pad_px=8):
+    bg = composite_on_white(img)
+    gray = bg.convert("L")
+    mask = gray.point(lambda p: 255 if p < threshold else 0)
+    bbox = mask.getbbox()
+    if bbox:
+        x0 = max(0, bbox[0] - pad_px)
+        y0 = max(0, bbox[1] - pad_px)
+        x1 = min(bg.width, bbox[2] + pad_px)
+        y1 = min(bg.height, bbox[3] + pad_px)
+        return bg.crop((x0, y0, x1, y1))
+    return bg
+
+
+def prepare_image_bytes(raw_bytes, max_w_in, max_h_in, auto_trim=True, pad_px=8, boost_contrast=False):
+    try:
+        img = Image.open(io.BytesIO(raw_bytes))
+        img = trim_image_whitespace(img, pad_px=pad_px) if auto_trim else composite_on_white(img)
+        if boost_contrast:
+            img = ImageEnhance.Contrast(img).enhance(1.20)
+            img = ImageEnhance.Color(img).enhance(1.25)
+    except Exception as err:
+        raise ValueError("আপলোড করা লোগো বা হেডার ব্যানার ফাইলটি পড়া যায়নি। অনুগ্রহ করে পরিষ্কার PNG বা JPG ফাইল দিন।") from err
+
+    w_px, h_px = img.size
+    scale = min(max_w_in / max(w_px, 1), max_h_in / max(h_px, 1))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return buf, w_px * scale, h_px * scale
+
 
 def set_rfonts(rPr, font_name=FONT_NAME, set_cs=True):
     rFonts = rPr.find(qn("w:rFonts"))
@@ -459,17 +716,22 @@ def set_table_borders(table, color=BORDER_HEX, sz="4"):
     tblPr.append(borders)
 
 
-def add_paragraph_border(paragraph, side="bottom", color=NAVY_HEX, sz="8", space="4"):
+def add_paragraph_borders(paragraph, sides=("bottom",), color=PRIMARY_HEX, sz="8", space="3", val="single"):
     pPr = paragraph._p.get_or_add_pPr()
     old = pPr.find(qn("w:pBdr"))
     if old is not None:
         pPr.remove(old)
-    pBdr = parse_xml(
-        f'<w:pBdr {nsdecls("w")}>'
-        f'<w:{side} w:val="single" w:sz="{sz}" w:space="{space}" w:color="{color}"/>'
-        '</w:pBdr>'
+    ordered = [s for s in ("top", "left", "bottom", "right") if s in sides]
+    inner = "".join(
+        f'<w:{s} w:val="{val}" w:sz="{sz}" w:space="{space}" w:color="{color}"/>'
+        for s in ordered
     )
+    pBdr = parse_xml(f'<w:pBdr {nsdecls("w")}>{inner}</w:pBdr>')
     pPr.append(pBdr)
+
+
+def add_paragraph_border(paragraph, side="bottom", color=PRIMARY_HEX, sz="8", space="4", val="single"):
+    add_paragraph_borders(paragraph, sides=(side,), color=color, sz=sz, space=space, val=val)
 
 
 def set_cell_padding(cell, top=65, bottom=65, left=105, right=105):
@@ -488,7 +750,7 @@ def set_cell_padding(cell, top=65, bottom=65, left=105, right=105):
     tcPr.append(tcMar)
 
 
-def add_hyperlink(paragraph, text, url, color_hex="1B365D", size_pt=12):
+def add_hyperlink(paragraph, text, url, color_hex=PRIMARY_HEX, size_pt=12):
     part = paragraph.part
     r_id = part.relate_to(url, RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
     hyperlink = OxmlElement("w:hyperlink")
@@ -515,16 +777,6 @@ def add_hyperlink(paragraph, text, url, color_hex="1B365D", size_pt=12):
     paragraph._p.append(hyperlink)
 
 
-def normalize_logo(raw_bytes, max_w_in=1.65, max_h_in=0.48):
-    img = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
-    w_px, h_px = img.size
-    scale = min(max_w_in / max(w_px, 1), max_h_in / max(h_px, 1))
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    buf.seek(0)
-    return buf, Inches(w_px * scale), Inches(h_px * scale)
-
-
 def build_signature_block(contact_name, contact_role, organizer, contact_phone, contact_email):
     lines = ["Best regards,", ""]
     if contact_name:
@@ -544,6 +796,167 @@ def clean_plain_text(text):
     if text is None:
         return ""
     return str(text).replace("**", "").replace("__", "").strip()
+
+
+# ---------------- Word Header Template Builders ----------------
+
+def apply_proposal_header(section, info, header_cfg):
+    header = section.header
+    hp_first = header.paragraphs[0]
+    hp_first.paragraph_format.space_before = Pt(0)
+    hp_first.paragraph_format.space_after = Pt(0)
+
+    mode = header_cfg["mode"]
+    auto_trim = header_cfg["auto_trim"]
+    boost = header_cfg["boost_contrast"]
+    show_divider = header_cfg["show_divider"]
+    banner_bytes = header_cfg.get("banner_bytes")
+    logos = header_cfg.get("logos") or []
+    h_title = (header_cfg.get("title") or info["organizer"]).strip()
+    h_subtitle = (header_cfg.get("subtitle") or "").strip()
+
+    section.header_distance = Inches(0.20)
+    section.bottom_margin = Inches(0.62)
+    section.footer_distance = Inches(0.22)
+
+    # Mode 1: Full-Width Letterhead Banner
+    if mode == "banner" and banner_bytes:
+        buf, w_in, h_in = prepare_image_bytes(
+            banner_bytes,
+            max_w_in=CONTENT_WIDTH_IN,
+            max_h_in=1.20,
+            auto_trim=auto_trim,
+            pad_px=6,
+            boost_contrast=boost,
+        )
+        hp_first.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        hp_first.paragraph_format.space_after = Pt(2)
+        hp_first.add_run().add_picture(buf, width=Inches(w_in), height=Inches(h_in))
+        if show_divider:
+            hp_rule = header.add_paragraph()
+            hp_rule.paragraph_format.space_before = Pt(0)
+            hp_rule.paragraph_format.space_after = Pt(0)
+            style_run(hp_rule.add_run(""), size_pt=2)
+            add_paragraph_border(hp_rule, "bottom", PRIMARY_HEX, sz="6", space="2")
+            extra = 0.08
+        else:
+            extra = 0.0
+        section.top_margin = Inches(max(0.95, 0.20 + h_in + 0.24 + extra))
+        return
+
+    # Mode 2: Classic Left-Right Official Pad
+    if mode == "classic" or (mode == "banner" and not banner_bytes):
+        left_logo = logos[0] if len(logos) >= 1 else None
+        right_logo = logos[1] if len(logos) >= 2 else None
+        max_logo_h = 0.0
+
+        ht = header.add_table(rows=1, cols=3, width=Inches(CONTENT_WIDTH_IN))
+        ht.alignment = WD_TABLE_ALIGNMENT.CENTER
+        remove_table_borders(ht)
+        set_table_col_widths(ht, [0.95, 4.97, 0.95])
+
+        c_left, c_mid, c_right = ht.cell(0, 0), ht.cell(0, 1), ht.cell(0, 2)
+        for cc in (c_left, c_mid, c_right):
+            cc.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+            set_cell_padding(cc, top=0, bottom=25, left=0, right=0)
+
+        if left_logo:
+            buf, w_in, h_in = prepare_image_bytes(
+                left_logo, max_w_in=0.88, max_h_in=0.72, auto_trim=auto_trim, pad_px=4, boost_contrast=boost
+            )
+            max_logo_h = max(max_logo_h, h_in)
+            pl = c_left.paragraphs[0]
+            pl.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            pl.paragraph_format.space_after = Pt(0)
+            pl.add_run().add_picture(buf, width=Inches(w_in), height=Inches(h_in))
+
+        pm = c_mid.paragraphs[0]
+        pm.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        pm.paragraph_format.space_before = Pt(0)
+        pm.paragraph_format.space_after = Pt(3 if h_subtitle else 0)
+        pm.paragraph_format.line_spacing = 1.08
+        title_pt = 11.5 if len(h_title) > 52 else 12.5
+        style_run(pm.add_run(h_title), size_pt=title_pt, bold=True, color=PRIMARY_RGB)
+
+        if h_subtitle:
+            ps = c_mid.add_paragraph()
+            ps.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            ps.paragraph_format.space_before = Pt(2)
+            ps.paragraph_format.space_after = Pt(0)
+            ps.paragraph_format.left_indent = Inches(0.35)
+            ps.paragraph_format.right_indent = Inches(0.35)
+            style_run(ps.add_run(h_subtitle), size_pt=9.5, italic=True, color=PRIMARY_RGB)
+            add_paragraph_borders(ps, sides=("top", "bottom"), color=PRIMARY_HEX, sz="4", space="2")
+
+        if right_logo:
+            buf, w_in, h_in = prepare_image_bytes(
+                right_logo, max_w_in=0.88, max_h_in=0.72, auto_trim=auto_trim, pad_px=4, boost_contrast=boost
+            )
+            max_logo_h = max(max_logo_h, h_in)
+            pr = c_right.paragraphs[0]
+            pr.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            pr.paragraph_format.space_after = Pt(0)
+            pr.add_run().add_picture(buf, width=Inches(w_in), height=Inches(h_in))
+
+        if show_divider:
+            hp_rule = header.add_paragraph()
+            hp_rule.paragraph_format.space_before = Pt(1)
+            hp_rule.paragraph_format.space_after = Pt(0)
+            style_run(hp_rule.add_run(""), size_pt=2)
+            add_paragraph_border(hp_rule, "bottom", PRIMARY_HEX, sz="6", space="2", val="double")
+
+        est_h = max(max_logo_h, 0.58 if h_subtitle else 0.42)
+        section.top_margin = Inches(max(1.05, 0.20 + est_h + 0.34))
+        return
+
+    # Mode 3: Centered Academic Header (up to 3 logos)
+    max_logo_h = 0.0
+    if logos:
+        lt = header.add_table(rows=1, cols=len(logos), width=Inches(CONTENT_WIDTH_IN))
+        lt.alignment = WD_TABLE_ALIGNMENT.CENTER
+        remove_table_borders(lt)
+        widths = [CONTENT_WIDTH_IN / len(logos)] * len(logos)
+        set_table_col_widths(lt, widths)
+        for idx, raw_bytes in enumerate(logos):
+            cell = lt.cell(0, idx)
+            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+            set_cell_padding(cell, top=0, bottom=25, left=0, right=0)
+            p = cell.paragraphs[0]
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(0)
+            if len(logos) == 1:
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            elif idx == 0:
+                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            elif idx == len(logos) - 1:
+                p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            else:
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            buf, w_in, h_in = prepare_image_bytes(
+                raw_bytes, max_w_in=1.85, max_h_in=0.65, auto_trim=auto_trim, pad_px=4, boost_contrast=boost
+            )
+            max_logo_h = max(max_logo_h, h_in)
+            p.add_run().add_picture(buf, width=Inches(w_in), height=Inches(h_in))
+
+    hp_org = header.add_paragraph()
+    hp_org.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    hp_org.paragraph_format.space_before = Pt(2)
+    hp_org.paragraph_format.space_after = Pt(1 if h_subtitle else 0)
+    style_run(hp_org.add_run(h_title), size_pt=11.5, bold=True, color=PRIMARY_RGB)
+
+    if h_subtitle:
+        hp_sub = header.add_paragraph()
+        hp_sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        hp_sub.paragraph_format.space_before = Pt(0)
+        hp_sub.paragraph_format.space_after = Pt(0)
+        style_run(hp_sub.add_run(h_subtitle), size_pt=9.5, italic=True, color=MUTED_RGB)
+        if show_divider:
+            add_paragraph_border(hp_sub, "bottom", PRIMARY_HEX, sz="8", space="3")
+    elif show_divider:
+        add_paragraph_border(hp_org, "bottom", PRIMARY_HEX, sz="8", space="3")
+
+    est_h = max_logo_h + (0.48 if h_subtitle else 0.28)
+    section.top_margin = Inches(max(0.95, 0.20 + est_h + 0.26))
 
 
 # ---------------- AI Response Helpers ----------------
@@ -617,7 +1030,7 @@ def generate_sponsor_data(client, prompt):
 
 # ---------------- Word Document Builders ----------------
 
-def create_proposal_docx(data, info, logo_items):
+def create_proposal_docx(data, info, header_cfg):
     doc = Document()
     configure_normal_style(doc)
 
@@ -626,51 +1039,8 @@ def create_proposal_docx(data, info, logo_items):
     section.page_height = Inches(11.69)
     section.left_margin = Inches(0.7)
     section.right_margin = Inches(0.7)
-    section.top_margin = Inches(1.05 if logo_items else 0.72)
-    section.bottom_margin = Inches(0.62)
-    section.header_distance = Inches(0.22)
-    section.footer_distance = Inches(0.22)
 
-    # Header (Letterhead)
-    header = section.header
-    hp_first = header.paragraphs[0]
-    hp_first.paragraph_format.space_before = Pt(0)
-    hp_first.paragraph_format.space_after = Pt(0)
-
-    if logo_items:
-        lt = header.add_table(rows=1, cols=len(logo_items), width=Inches(CONTENT_WIDTH_IN))
-        lt.alignment = WD_TABLE_ALIGNMENT.CENTER
-        remove_table_borders(lt)
-        widths = [CONTENT_WIDTH_IN / len(logo_items)] * len(logo_items)
-        set_table_col_widths(lt, widths)
-        for idx, raw_bytes in enumerate(logo_items):
-            cell = lt.cell(0, idx)
-            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-            set_cell_padding(cell, top=0, bottom=20, left=0, right=0)
-            p = cell.paragraphs[0]
-            p.paragraph_format.space_before = Pt(0)
-            p.paragraph_format.space_after = Pt(0)
-            if len(logo_items) == 1:
-                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            elif idx == 0:
-                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
-            elif idx == len(logo_items) - 1:
-                p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-            else:
-                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            buf, w_in, h_in = normalize_logo(raw_bytes)
-            p.add_run().add_picture(buf, width=w_in, height=h_in)
-
-        hp_org = header.add_paragraph()
-        hp_org.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        hp_org.paragraph_format.space_before = Pt(3)
-        hp_org.paragraph_format.space_after = Pt(0)
-        style_run(hp_org.add_run(info["organizer"]), size_pt=10.5, bold=True, color=NAVY_RGB)
-        add_paragraph_border(hp_org, "bottom", NAVY_HEX, sz="8", space="3")
-    else:
-        hp_first.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        style_run(hp_first.add_run(info["organizer"]), size_pt=12, bold=True, color=NAVY_RGB)
-        add_paragraph_border(hp_first, "bottom", NAVY_HEX, sz="8", space="4")
+    apply_proposal_header(section, info, header_cfg)
 
     # Footer
     footer = section.footer
@@ -686,12 +1056,20 @@ def create_proposal_docx(data, info, logo_items):
         footer_parts.append(f"Email: {info['contact_email']}")
     style_run(fp.add_run("  |  ".join(footer_parts)), size_pt=9.5, color=MUTED_RGB)
 
+    # Optional Date line
+    if info.get("proposal_date"):
+        p_date = doc.add_paragraph()
+        p_date.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        p_date.paragraph_format.space_before = Pt(0)
+        p_date.paragraph_format.space_after = Pt(4)
+        style_run(p_date.add_run(f"Date: {info['proposal_date']}"), size_pt=10.5, color=MUTED_RGB)
+
     # Restrained Title Block
     p_kicker = doc.add_paragraph()
     p_kicker.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p_kicker.paragraph_format.space_before = Pt(8)
+    p_kicker.paragraph_format.space_before = Pt(6)
     p_kicker.paragraph_format.space_after = Pt(2)
-    style_run(p_kicker.add_run("SPONSORSHIP PROPOSAL"), size_pt=11, bold=True, color=NAVY_RGB)
+    style_run(p_kicker.add_run("SPONSORSHIP PROPOSAL"), size_pt=11, bold=True, color=PRIMARY_RGB)
 
     p_title = doc.add_paragraph()
     p_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -705,13 +1083,14 @@ def create_proposal_docx(data, info, logo_items):
     p_role.paragraph_format.space_before = Pt(0)
     p_role.paragraph_format.space_after = Pt(10)
     style_run(p_role.add_run(f"Proposed Role: {role_title}"), size_pt=12, italic=True, color=MUTED_RGB)
+    add_paragraph_border(p_role, "bottom", GOLD_HEX, sz="8", space="5")
 
     # Opening Summary (Times New Roman 12, Justified)
     summary_text = clean_plain_text(data.get("executive_summary"))
     if summary_text:
         p_sum = doc.add_paragraph()
         p_sum.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-        p_sum.paragraph_format.space_before = Pt(0)
+        p_sum.paragraph_format.space_before = Pt(4)
         p_sum.paragraph_format.space_after = Pt(10)
         p_sum.paragraph_format.line_spacing = 1.15
         style_run(p_sum.add_run(summary_text), size_pt=12, color=TEXT_RGB)
@@ -721,7 +1100,7 @@ def create_proposal_docx(data, info, logo_items):
     h1.paragraph_format.space_before = Pt(2)
     h1.paragraph_format.space_after = Pt(4)
     h1.paragraph_format.keep_with_next = True
-    style_run(h1.add_run("1. Event Overview"), size_pt=12, bold=True, color=NAVY_RGB)
+    style_run(h1.add_run("1. Event Overview"), size_pt=12, bold=True, color=PRIMARY_RGB)
 
     audience_line = info["audience_str"]
     if info["audience_breakdown"]:
@@ -773,16 +1152,16 @@ def create_proposal_docx(data, info, logo_items):
     h2.paragraph_format.space_before = Pt(12)
     h2.paragraph_format.space_after = Pt(4)
     h2.paragraph_format.keep_with_next = True
-    style_run(h2.add_run("2. Partnership Scope"), size_pt=12, bold=True, color=NAVY_RGB)
+    style_run(h2.add_run("2. Partnership Scope"), size_pt=12, bold=True, color=PRIMARY_RGB)
 
     t2 = doc.add_table(rows=2, cols=2)
     t2.alignment = WD_TABLE_ALIGNMENT.CENTER
     set_table_borders(t2, BORDER_HEX, sz="4")
     set_table_col_widths(t2, [2.82, 4.05])
 
-    for idx, htext in enumerate(["What We Request", "What We Provide"]):
+    for idx, (htext, hfill) in enumerate([("What We Request", PRIMARY_HEX), ("What We Provide", ACCENT_HEX)]):
         hc = t2.cell(0, idx)
-        set_cell_shading(hc, NAVY_HEX)
+        set_cell_shading(hc, hfill)
         set_cell_padding(hc, top=65, bottom=65, left=100, right=100)
         hp = hc.paragraphs[0]
         hp.alignment = WD_ALIGN_PARAGRAPH.LEFT
@@ -837,7 +1216,7 @@ def create_proposal_docx(data, info, logo_items):
 
     p_sig_h = sc0.paragraphs[0]
     p_sig_h.paragraph_format.space_after = Pt(3)
-    style_run(p_sig_h.add_run("Contact Person"), size_pt=12, bold=True, color=NAVY_RGB)
+    style_run(p_sig_h.add_run("Contact Person"), size_pt=12, bold=True, color=PRIMARY_RGB)
 
     p_sig = sc0.add_paragraph()
     p_sig.paragraph_format.space_after = Pt(0)
@@ -892,9 +1271,9 @@ def create_outreach_docx(data, info):
         p_title.add_run("Internal Team File: Sponsor List, Emails and Call Script"),
         size_pt=14,
         bold=True,
-        color=NAVY_RGB,
+        color=PRIMARY_RGB,
     )
-    add_paragraph_border(p_title, "bottom", NAVY_HEX, sz="8", space="4")
+    add_paragraph_border(p_title, "bottom", PRIMARY_HEX, sz="8", space="4")
 
     p_warn = doc.add_paragraph()
     p_warn.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
@@ -920,7 +1299,7 @@ def create_outreach_docx(data, info):
         pt_head.add_run(f"1. Target Company List ({clean_plain_text(data.get('sponsorship_title'))})"),
         size_pt=12,
         bold=True,
-        color=NAVY_RGB,
+        color=PRIMARY_RGB,
     )
 
     tbl = doc.add_table(rows=len(companies) + 1, cols=4)
@@ -930,7 +1309,7 @@ def create_outreach_docx(data, info):
 
     for i, htxt in enumerate(["Priority", "Brand / Company", "Reason", "Search Links"]):
         c = tbl.cell(0, i)
-        set_cell_shading(c, NAVY_HEX)
+        set_cell_shading(c, PRIMARY_HEX)
         set_cell_padding(c, top=60, bottom=60, left=75, right=75)
         p = c.paragraphs[0]
         p.paragraph_format.space_after = Pt(0)
@@ -973,9 +1352,9 @@ def create_outreach_docx(data, info):
         p_links = c3.paragraphs[0]
         p_links.paragraph_format.space_after = Pt(0)
         p_links.paragraph_format.line_spacing = 1.25
-        add_hyperlink(p_links, "Google Search", g_url, color_hex=NAVY_HEX, size_pt=12)
+        add_hyperlink(p_links, "Google Search", g_url, color_hex=PRIMARY_HEX, size_pt=12)
         style_run(p_links.add_run("\n"), size_pt=12)
-        add_hyperlink(p_links, "LinkedIn Team", l_url, color_hex=NAVY_HEX, size_pt=12)
+        add_hyperlink(p_links, "LinkedIn Team", l_url, color_hex=ACCENT_HEX, size_pt=12)
 
     # Individual Emails
     sig_text = build_signature_block(
@@ -989,9 +1368,9 @@ def create_outreach_docx(data, info):
         eh.add_run("2. Individual Emails (Copy, Paste and Attach the Proposal)"),
         size_pt=13,
         bold=True,
-        color=NAVY_RGB,
+        color=PRIMARY_RGB,
     )
-    add_paragraph_border(eh, "bottom", NAVY_HEX, sz="8", space="3")
+    add_paragraph_border(eh, "bottom", PRIMARY_HEX, sz="8", space="3")
 
     for idx, comp in enumerate(companies, start=1):
         ph = doc.add_paragraph()
@@ -1003,7 +1382,7 @@ def create_outreach_docx(data, info):
             ph.add_run(f"Email {idx}: {clean_plain_text(comp.get('brand_name'))} ({clean_plain_text(comp.get('priority'))})"),
             size_pt=12,
             bold=True,
-            color=NAVY_RGB,
+            color=PRIMARY_RGB,
         )
 
         p_meta = doc.add_paragraph()
@@ -1042,7 +1421,7 @@ def create_outreach_docx(data, info):
         ch.add_run("3. ৩০ সেকেন্ডের ফোন কল স্ক্রিপ্ট"),
         size_pt=12,
         bold=True,
-        color=NAVY_RGB,
+        color=PRIMARY_RGB,
         set_cs=False,
     )
 
@@ -1065,16 +1444,16 @@ def create_outreach_docx(data, info):
 
 # ---------------- Streamlit UI ----------------
 
-st.set_page_config(page_title="Campus Sponsor AI", page_icon="📄", layout="wide")
+st.set_page_config(page_title="Campus Sponsor AI", page_icon="🎓", layout="wide")
+inject_custom_css()
 password_enabled = require_password()
 
-st.title("Campus Event Sponsorship Agent")
-st.markdown("স্পন্সর লিস্ট, প্রতিটি কোম্পানির জন্য আলাদা ইমেইল, ১-ক্লিক কন্টাক্ট লিংক এবং ২টি আলাদা Word ফাইল (.docx)।")
+render_hero_banner()
 
 secret_api_key = get_secret("GEMINI_API_KEY")
 
 with st.sidebar:
-    st.header("সেটআপ")
+    st.markdown("### সেটআপ ও হেডার টেমপ্লেট")
     if secret_api_key:
         st.success("API Key সেভ করা আছে (Streamlit Secrets)।")
         with st.expander("ভিন্ন Key দিয়ে টেস্ট করতে চাইলে (ঐচ্ছিক)"):
@@ -1094,14 +1473,65 @@ with st.sidebar:
             st.rerun()
 
     st.divider()
-    st.markdown("**প্রপোজাল লোগো (সর্বোচ্চ ৩টি, ঐচ্ছিক)**")
-    logo_1 = st.file_uploader("লোগো ১ (যেমন: University)", type=["png", "jpg", "jpeg", "webp"], key="logo1")
-    logo_2 = st.file_uploader("লোগো ২ (যেমন: Department)", type=["png", "jpg", "jpeg", "webp"], key="logo2")
-    logo_3 = st.file_uploader("লোগো ৩ (যেমন: Club / Society)", type=["png", "jpg", "jpeg", "webp"], key="logo3")
-    st.caption("লোগো না দিলেও পরিষ্কার হেডারসহ ফাইল তৈরি হবে।")
+    st.markdown("#### Word প্রপোজাল হেডার")
+    header_mode_label = st.selectbox("হেডার টেমপ্লেট বেছে নিন", list(HEADER_MODES.keys()))
+    header_mode = HEADER_MODES[header_mode_label]
+
+    banner_file = None
+    logo_1 = None
+    logo_2 = None
+    logo_3 = None
+    header_title_input = ""
+    header_subtitle_input = ""
+
+    if header_mode == "banner":
+        st.markdown(
+            '<div class="sidebar-note">পুরো প্যাডের চওড়া ব্যানার ছবি (যেমন: IUBAT ও ডিপার্টমেন্ট লোগো একসাথে) আপলোড করলে বাড়তি সাদা অংশ নিজে থেকে কেটে পুরো পাতা জুড়ে বসবে।</div>',
+            unsafe_allow_html=True,
+        )
+        banner_file = st.file_uploader(
+            "Letterhead Banner আপলোড করুন",
+            type=["png", "jpg", "jpeg", "webp"],
+            key="hdr_banner",
+        )
+        default_divider = False
+    elif header_mode == "classic":
+        header_title_input = st.text_input(
+            "বিশ্ববিদ্যালয় / প্রতিষ্ঠানের নাম",
+            value="",
+            placeholder="যেমন: IUBAT—International University of Business Agriculture and Technology",
+        )
+        header_subtitle_input = st.text_input(
+            "ট্যাগলাইন / প্রতিষ্ঠা সন (ঐচ্ছিক)",
+            value="",
+            placeholder="যেমন: Founded 1991 by Md. Alimullah Miyan",
+        )
+        logo_1 = st.file_uploader("বাম পাশের লোগো (যেমন: IUBAT)", type=["png", "jpg", "jpeg", "webp"], key="logo_l")
+        logo_2 = st.file_uploader("ডান পাশের লোগো (যেমন: Dept./Club)", type=["png", "jpg", "jpeg", "webp"], key="logo_r")
+        default_divider = True
+    else:
+        header_title_input = st.text_input(
+            "হেডার শিরোনাম (ফাঁকা থাকলে আয়োজকের নাম)",
+            value="",
+            placeholder="যেমন: Department of Civil Engineering, IUBAT",
+        )
+        header_subtitle_input = st.text_input(
+            "সাবটাইটেল / ঠিকানা (ঐচ্ছিক)",
+            value="",
+            placeholder="যেমন: 4 Embankment Drive Road, Uttara, Dhaka-1230",
+        )
+        logo_1 = st.file_uploader("লোগো ১ (বামে)", type=["png", "jpg", "jpeg", "webp"], key="logo1")
+        logo_2 = st.file_uploader("লোগো ২ (মাঝে)", type=["png", "jpg", "jpeg", "webp"], key="logo2")
+        logo_3 = st.file_uploader("লোগো ৩ (ডানে)", type=["png", "jpg", "jpeg", "webp"], key="logo3")
+        default_divider = True
+
+    with st.expander("হেডার ইমেজ টিউনিং (ঐচ্ছিক)"):
+        auto_trim_img = st.checkbox("চারপাশের বাড়তি সাদা অংশ কাটুন (Auto-trim)", value=True)
+        boost_img = st.checkbox("হালকা/স্ক্রিনশট হলে রং একটু গাঢ় (Crisp) করুন", value=False)
+        show_header_line = st.checkbox("হেডারের নিচে বর্ডার লাইন দেখান", value=default_divider)
 
 with st.form("event_form"):
-    st.subheader("১. প্রোগ্রাম ও আয়োজকের তথ্য")
+    render_section_heading("১", "প্রোগ্রাম ও আয়োজকের তথ্য", tone="green")
     col1, col2 = st.columns(2)
     with col1:
         event_name = st.text_input(
@@ -1150,7 +1580,7 @@ with st.form("event_form"):
         placeholder="যেমন: Title Sponsor (বাজেট উল্লেখ করতে পারেন) অথবা ১২০০ কাপ কফি / ২৫০০ বোতল পানি",
     )
 
-    st.markdown("**পার্টিসিপেন্টদের ধরন ও বিবরণ**")
+    render_section_heading("২", "পার্টিসিপেন্টদের ধরন ও বিবরণ", tone="teal")
     p_col1, p_col2 = st.columns(2)
     with p_col1:
         audience_types = st.multiselect(
@@ -1171,7 +1601,7 @@ with st.form("event_form"):
             placeholder="যেমন: প্রায় ৪৫০ স্টুডেন্ট এবং ৫০ অ্যালুমনাই/অতিথি (চূড়ান্ত নয়)",
         )
 
-    st.markdown("**২. যোগাযোগের তথ্য (প্রপোজাল ও ইমেইলের নিচে বসবে)**")
+    render_section_heading("৩", "যোগাযোগ ও চিঠির তারিখ (প্রপোজাল ও ইমেইলের জন্য)", tone="gold")
     c_col1, c_col2 = st.columns(2)
     with c_col1:
         contact_name = st.text_input("আপনার নাম", value="", placeholder="যেমন: Full Name")
@@ -1179,6 +1609,7 @@ with st.form("event_form"):
     with c_col2:
         contact_phone = st.text_input("ফোন নম্বর", value="", placeholder="যেমন: +880 1XXX-XXXXXX")
         contact_email = st.text_input("ইমেইল ঠিকানা", value="", placeholder="যেমন: example@iubat.edu")
+    proposal_date = st.text_input("প্রপোজাল তারিখ (ঐচ্ছিক)", value="", placeholder="যেমন: 30 December 2026")
 
     submitted = st.form_submit_button("স্পন্সর লিস্ট, আলাদা ইমেইল ও Word ফাইল তৈরি করুন", use_container_width=True)
 
@@ -1194,7 +1625,7 @@ if submitted:
             if specific_demand.strip()
             else f"Suggest a realistic sponsorship ask suitable for {category_meta['role_hint']} and {participants} participants."
         )
-        with st.spinner("তৈরি হচ্ছে..."):
+        with st.spinner("প্রপোজাল ও স্পন্সর তালিকা তৈরি হচ্ছে..."):
             try:
                 client = genai.Client(api_key=api_key.strip())
                 audience_str = ", ".join(audience_types) if audience_types else "University Students"
@@ -1232,7 +1663,18 @@ Field instructions for the JSON schema:
 - call_script_bn: ইমেইল পাঠানোর পর ফোনে কথা বলার জন্য ৩০ সেকেন্ডের সহজ ও ভদ্র বাংলা স্ক্রিপ্ট।
 """
                 data, used_model = generate_sponsor_data(client, prompt)
-                logo_items = [f.getvalue() for f in [logo_1, logo_2, logo_3] if f is not None]
+                logos = [f.getvalue() for f in [logo_1, logo_2, logo_3] if f is not None]
+                header_cfg = {
+                    "mode": header_mode,
+                    "mode_label": header_mode_label.split(" (")[0],
+                    "banner_bytes": banner_file.getvalue() if banner_file is not None else None,
+                    "logos": logos,
+                    "title": header_title_input.strip(),
+                    "subtitle": header_subtitle_input.strip(),
+                    "auto_trim": auto_trim_img,
+                    "boost_contrast": boost_img,
+                    "show_divider": show_header_line,
+                }
                 info = {
                     "event_name": event_name.strip(),
                     "department_unit": department_unit.strip(),
@@ -1248,9 +1690,10 @@ Field instructions for the JSON schema:
                     "contact_role": contact_role.strip(),
                     "contact_phone": contact_phone.strip(),
                     "contact_email": contact_email.strip(),
+                    "proposal_date": proposal_date.strip(),
                 }
 
-                proposal_bytes = create_proposal_docx(data, info, logo_items)
+                proposal_bytes = create_proposal_docx(data, info, header_cfg)
                 outreach_bytes = create_outreach_docx(data, info)
                 safe_cat = category_meta["slug"]
 
@@ -1261,6 +1704,7 @@ Field instructions for the JSON schema:
                     "outreach_bytes": outreach_bytes,
                     "safe_cat": safe_cat,
                     "used_model": used_model,
+                    "header_label": header_cfg["mode_label"],
                 }
             except Exception as e:
                 err_msg = str(e)
@@ -1283,10 +1727,27 @@ if "sponsor_result" in st.session_state:
     res = st.session_state["sponsor_result"]
     data = res["data"]
     info = res["info"]
+    companies = [c for c in (data.get("companies") or []) if isinstance(c, dict)]
 
-    st.success("ফাইল দুটি তৈরি হয়ে গেছে।")
-    if res.get("used_model"):
-        st.caption(f"Used model: {res['used_model']}")
+    st.success("ফাইল দুটি তৈরি হয়ে গেছে। নিচে থেকে ডাউনলোড করুন।")
+
+    m1, m2, m3 = st.columns(3)
+    with m1:
+        st.markdown(
+            f'<div class="summary-card"><p class="summary-label">মোট সাজেস্টেড কোম্পানি</p><p class="summary-value">{len(companies)}টি ব্র্যান্ড</p></div>',
+            unsafe_allow_html=True,
+        )
+    with m2:
+        st.markdown(
+            f'<div class="summary-card teal"><p class="summary-label">ব্যবহৃত হেডার টেমপ্লেট</p><p class="summary-value">{res.get("header_label", "Default")}</p></div>',
+            unsafe_allow_html=True,
+        )
+    with m3:
+        st.markdown(
+            f'<div class="summary-card gold"><p class="summary-label">AI মডেল</p><p class="summary-value">{res.get("used_model", "-")}</p></div>',
+            unsafe_allow_html=True,
+        )
+
     st.warning("পাঠানোর আগে Google লিংক দিয়ে প্রতিটি ব্র্যান্ডের মূল কোম্পানি ও সঠিক মার্কেটিং ইমেইল যাচাই করে নিন।")
 
     d1, d2 = st.columns(2)
@@ -1297,6 +1758,7 @@ if "sponsor_result" in st.session_state:
             file_name=f"Sponsorship_Proposal_{res['safe_cat']}.docx",
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             use_container_width=True,
+            type="primary",
             key="dl_proposal",
         )
     with d2:
@@ -1306,6 +1768,7 @@ if "sponsor_result" in st.session_state:
             file_name=f"Team_Outreach_Emails_{res['safe_cat']}.docx",
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             use_container_width=True,
+            type="secondary",
             key="dl_outreach",
         )
 
@@ -1315,7 +1778,6 @@ if "sponsor_result" in st.session_state:
     sig_preview = build_signature_block(
         info["contact_name"], info["contact_role"], info["organizer"], info["contact_phone"], info["contact_email"]
     )
-    companies = [c for c in (data.get("companies") or []) if isinstance(c, dict)]
     for idx, comp in enumerate(companies, start=1):
         brand_lbl = clean_plain_text(comp.get("brand_name"))
         parent_lbl = clean_plain_text(comp.get("parent_company"))
