@@ -56,6 +56,186 @@ AUTH_ERROR_CODES = (
     "API_KEY_INVALID",
 )
 
+CATEGORY_CONFIG = {
+    "Title Sponsor — Civil & Construction (Navana, Concord, GPH, Anwar, bti ইত্যাদি)": {
+        "slug": "Title_Civil",
+        "role_hint": "Title Sponsor / Powered By Partner",
+        "guidance": (
+            "TARGET EXCLUSIVELY major civil engineering, construction, steel, cement, paint, building-material, "
+            "and real estate companies operating in Bangladesh that actively run marketing or sponsor university "
+            "events, engineering competitions, seminars, or student programs. "
+            "Prioritize these user-specified brands FIRST across 1st Priority and 2nd Priority: "
+            "Navana (Navana Real Estate / Navana Group), Concord (Concord Real Estate / Concord Group), "
+            "GPH Ispat, Anwar Ispat, and bti (Building Technology & Ideas). "
+            "Fill the remaining slots with other leading active Bangladesh construction/real-estate/building-material "
+            "companies such as BSRM, AKS (Abul Khair Steel), KSRM, Shah Cement, Fresh Cement (MGI), Crown Cement, "
+            "Premier Cement, Seven Rings Cement, LafargeHolcim Bangladesh, Bashundhara Cement, Berger Paints Bangladesh, "
+            "Asian Paints Bangladesh, Sheltech, Shanta Holdings, Assure Group, or RFL Building Materials. "
+            "Use 'Title Sponsor' or 'Powered By Partner' style naming. Focus requirements and deliverables on "
+            "title naming rights, main stage/backdrop branding, banners, booth/talent visibility to future civil "
+            "engineers and alumni, chief guest/speaker mention, and post-event media reach—never small freebie asks."
+        ),
+    },
+    "Title Sponsor — অন্যান্য ডিপার্টমেন্ট/ইভেন্ট (নাম অনুযায়ী)": {
+        "slug": "Title_General",
+        "role_hint": "Title Sponsor / Powered By Partner",
+        "guidance": (
+            "Select major companies in Bangladesh that actively sponsor university programs matching the Event Name, "
+            "Department/Club, and Event Type (for example: Banks/MFS/FMCG for business or cultural events; "
+            "Telecom/ISP/Software/Electronics for CSE/Tech fests; Pharma/Healthcare for health/pharmacy events; "
+            "Construction/Steel/Cement for Civil events). Frame requirements and deliverables around title naming "
+            "rights, stage backdrop, banners, booth presence, and youth/campus brand reach."
+        ),
+    },
+    "Noodles / Instant Food (Maggi, Mr. Noodles, Cocola ইত্যাদি)": {
+        "slug": "Noodles",
+        "role_hint": "Official Food / Instant Meal Partner",
+        "guidance": (
+            "Target popular noodles and instant food brands in Bangladesh suitable for campus sampling, live cooking "
+            "stalls, breakfast/snack packs, or gift hampers. Consider Maggi (Nestlé Bangladesh), Mr. Noodles "
+            "(PRAN-RFL Group), Cocola Noodles, and other well-known instant noodle brands operating in Bangladesh "
+            "(e.g., Eggy, Doodles, Chopstick, Mama—write 'Verify parent company' if unsure of current ownership). "
+            "Emphasize live tasting/sampling booth, student pack distribution, and brand visibility."
+        ),
+    },
+    "Coffee / Hot Drinks (Nescafé, চা ও কফি)": {
+        "slug": "Coffee_HotDrinks",
+        "role_hint": "Official Coffee / Refreshment Partner",
+        "guidance": (
+            "Target popular coffee and hot-beverage brands in Bangladesh for morning sampling booths, cup branding, "
+            "coffee corners, or gift sachets at seminars, fests, cultural galas, and picnics. Consider Nescafé "
+            "(Nestlé Bangladesh), AMA Coffee, Ispahani Mirzapore Tea, Finlay Tea, Taaza, Seylon Tea, or other active "
+            "coffee/tea brands in Bangladesh (write 'Verify parent company' if unsure). Emphasize branded cups, "
+            "live coffee/tea booth, and student engagement."
+        ),
+    },
+    "Beverage / Hydration (পানি ও ড্রিংকস)": {
+        "slug": "Beverage",
+        "role_hint": "Official Hydration / Beverage Partner",
+        "guidance": (
+            "Target active bottled water, soft drink, and packaged beverage brands in Bangladesh such as Mum, Fresh, "
+            "Spa, Aquafina, Kinley, PRAN Drinking Water, Coca-Cola, Sprite, Pepsi, 7UP, Mojo, Clemon, Frutika, "
+            "or RC Cola (verify parent company if unsure). Focus on bottle/can supply, cooling/serving point branding, "
+            "and direct distribution to participants."
+        ),
+    },
+    "T-Shirt / Apparel (টি-শার্ট ও জার্সি)": {
+        "slug": "TShirt_Apparel",
+        "role_hint": "Official Apparel / Merchandise Partner",
+        "guidance": (
+            "Target apparel, lifestyle, and sportswear brands active with youth in Bangladesh such as Fabrilife, "
+            "Yellow, Sailor, Ecstasy, Twelve Clothing, Artisan, Sara Lifestyle, Apex, Lotto, Bata, or "
+            "Richman/Infinity (verify parent company if unsure). Focus on co-branded event t-shirts/jerseys, "
+            "logo placement on sleeves/chest, group photos, and youth reach."
+        ),
+    },
+    "Snacks / Refreshment (সকালের নাস্তা ও স্ন্যাকস)": {
+        "slug": "Snacks",
+        "role_hint": "Official Snacks / Refreshment Partner",
+        "guidance": (
+            "Target biscuit, chips, bakery, and packaged snack brands in Bangladesh such as Olympic Industries "
+            "(Energy Plus, Tip, Foodie), PRAN (All Time, Potata, Bisk Club), Bombay Sweets, IFAD, Dekko, Danish, "
+            "Tasty Treat, Well Food, Cooper's, or Banoful (verify parent company if unsure). Focus on morning snack "
+            "boxes, tasting stalls, and product sampling."
+        ),
+    },
+    "Ice Cream / Dairy / Dessert (আইসক্রিম ও ডেইরি)": {
+        "slug": "IceCream_Dairy",
+        "role_hint": "Official Dessert / Dairy Partner",
+        "guidance": (
+            "Target ice cream and dairy brands in Bangladesh suitable for outdoor picnics, concerts, cultural galas, "
+            "and sports days—such as Igloo, Polar, Savoy, Bellissimo, Aarong Dairy, PRAN Dairy, Farm Fresh, or "
+            "Milk Vita (verify parent company if unsure). Focus on branded freezer/serving stall and direct sampling."
+        ),
+    },
+    "Energy / Electrolyte / Sports Drink (স্পোর্টস ও এনার্জি)": {
+        "slug": "Energy_Sports",
+        "role_hint": "Official Energy / Hydration Partner",
+        "guidance": (
+            "Target electrolyte, glucose, and energy drink brands in Bangladesh well suited for tournaments, rallies, "
+            "and outdoor picnics—such as SMC Plus / Orsaline, Speed, Mountain Dew, Tang, Glucon-D, or Drinko "
+            "(verify parent company if unsure). Focus on hydration zones, banners, and player/participant sampling."
+        ),
+    },
+    "Telecom / MFS / Banking (টেলিকম, ব্যাংক ও বিকাশ/নগদ)": {
+        "slug": "Telecom_MFS_Bank",
+        "role_hint": "Official Digital / Payment / Telecom Partner",
+        "guidance": (
+            "Target major telecom operators, mobile financial services, and youth-focused banks in Bangladesh such as "
+            "bKash, Nagad, Rocket (DBBL), Upay, Grameenphone, Robi/Airtel, Banglalink, BRAC Bank, City Bank, EBL, "
+            "Dutch-Bangla Bank, Prime Bank, or Mutual Trust Bank. Focus on campus activation booths, digital registration/payment "
+            "branding, youth account/app sign-ups, and logo visibility."
+        ),
+    },
+    "Tech / ISP / Electronics (টেক, আইএসপি ও ইলেকট্রনিক্স)": {
+        "slug": "Tech_ISP",
+        "role_hint": "Official Tech / Connectivity Partner",
+        "guidance": (
+            "Target electronics, computer retail, smartphone, and broadband ISP brands active in campus youth events in "
+            "Bangladesh such as Walton, Ryans Computers, Star Tech, UCC, Amber IT, Link3, Carnival Internet, Dot Internet, "
+            "Xiaomi, Realme, OPPO, vivo, or Samsung Bangladesh (verify parent company if unsure). Focus on gadget prizes, "
+            "Wi-Fi/connectivity zone branding, demo booths, and tech-student outreach."
+        ),
+    },
+    "Food Delivery / Restaurant / Cafe (রেস্টুরেন্ট ও ডেলিভারি)": {
+        "slug": "Food_Delivery",
+        "role_hint": "Official Food / Dining Partner",
+        "guidance": (
+            "Target food-delivery apps, QSR chains, and youth-popular cafes in Bangladesh such as Foodpanda, Pathao Food, "
+            "Domino's Pizza, KFC, Pizza Hut, Chillox, Takeout, Crimson Cup, or North End Coffee Roasters "
+            "(verify parent company if unsure). Focus on discount vouchers, coupon cards, food stalls, or meal catering."
+        ),
+    },
+    "Stationery / Education / Career (স্টেশনারি, বই ও ক্যারিয়ার)": {
+        "slug": "Stationery_Career",
+        "role_hint": "Official Stationery / Learning / Career Partner",
+        "guidance": (
+            "Target stationery, edtech, career, and study-abroad organizations in Bangladesh such as Matador, Good Luck "
+            "(RFL), Fresh Paper, Bdjobs, 10 Minute School, Shikho, Ostad, or reputable education consultancies "
+            "(verify parent company if unsure). Focus on event kits (pads, pens, folders), workshop sessions, "
+            "CV/career booths, and student registrations."
+        ),
+    },
+    "Auto / Ride-Sharing / Logistics (রাইড, বাইক ও লজিস্টিকস)": {
+        "slug": "Auto_Logistics",
+        "role_hint": "Official Mobility / Logistics Partner",
+        "guidance": (
+            "Target ride-sharing, motorcycle/automobile, and logistics companies active in youth events in Bangladesh "
+            "such as Pathao, Uber, Yamaha, Honda, TVS, Hero, Bajaj, Steadfast, RedX, or Paperfly "
+            "(verify parent company if unsure). Focus on campus test-ride/promo zones, student ride vouchers, "
+            "event transport/logistics branding, and banners."
+        ),
+    },
+    "Media / Photography / Printing Partner (মিডিয়া ও প্রিন্টিং)": {
+        "slug": "Media_Printing",
+        "role_hint": "Official Media / Print Partner",
+        "guidance": (
+            "Target established newspapers, TV/digital news portals, youth platforms, and print/branding houses "
+            "in Bangladesh such as The Daily Star, Prothom Alo, The Business Standard, Jamuna TV, Somoy TV, "
+            "Independent TV, or established Dhaka print/branding studios (verify current active contact details). "
+            "Focus on event coverage, press releases, logo credit, and print/banner co-branding."
+        ),
+    },
+    "অন্যান্য (ইভেন্টের নাম ও বিবরণ অনুযায়ী AI সাজেস্ট করবে)": {
+        "slug": "Custom",
+        "role_hint": "Official Event Partner",
+        "guidance": (
+            "Analyze the Event Name, Department/Club, Event Type, and Specific Demand to select real, active "
+            "companies in Bangladesh with the strongest natural marketing fit for this exact campus event."
+        ),
+    },
+}
+
+EVENT_TYPES = [
+    "General Campus Event",
+    "University Picnic / Annual Tour",
+    "Engineering / Tech Fest / Competition",
+    "Seminar / Conference / Workshop",
+    "Cultural Gala / Concert / Farewell",
+    "Sports Tournament",
+    "Job Fair / Career Summit",
+]
+
 SPONSOR_SCHEMA = {
     "type": "object",
     "properties": {
@@ -108,8 +288,8 @@ STRICT WRITING RULES (follow every rule):
 2. Zero exaggeration and zero AI-style polish: Do not inflate small facts, do not flatter the company with empty praise, and do not add dramatic claims. Every sentence and every word must earn its place.
 3. Banned words and phrases: "I hope this email finds you well", "flagship", "groundbreaking", "unparalleled", "vibrant", "high-energy", "fantastic", "incredible", "amazing", "exciting", "thrilling", "seamlessly", "leverage", "synergy", "elevate", "unlock", "dynamic", "unique opportunity", "thriving", "massive", "immense", "esteemed", "prestigious", "delve", "testament", "paramount", "vital", "crucial", "pivotal", "landscape", "foster", "empower", "game-changer", "reaching out to explore".
 4. Facts and tentative numbers: If the breakdown marks any group (such as Alumni) as not finalized, state it carefully (for example: "including invited alumni who work in the industry") rather than promising a fixed count.
-5. Honesty about companies: List 6 to 7 real, well-known brands operating in Bangladesh across "1st Priority" (2-3), "2nd Priority" (2), and "3rd Priority" (2). Never invent emails or phone numbers. If you are not sure of a brand's current parent company, write "Verify parent company" instead of guessing or mixing two unrelated groups.
-6. Format of email_body: Plain English text only. No markdown asterisks, no brackets like [Your Name], no "Best regards" or signature at the end (the app adds the signature). Start with "Dear [Brand] Marketing Team," and keep each email short (about 110 to 150 words) and specific to that brand.
+5. Honesty about companies: List the exact number of real, well-known brands operating in Bangladesh requested in the prompt, grouped across "1st Priority", "2nd Priority", and "3rd Priority". Follow the category targeting instructions strictly. Never invent emails or phone numbers. If you are not sure of a brand's current parent company, write "Verify parent company" instead of guessing or mixing two unrelated groups.
+6. Format of email_body: Plain English text only. No markdown asterisks, no brackets like [Your Name], no "Best regards" or signature at the end (the app adds the signature). Start with "Dear [Brand] Marketing Team," and keep each email short (about 110 to 145 words) and specific to that brand and category.
 7. Bengali text ("fit_reason_bn" and "call_script_bn"): Plain, polite, natural Bengali. Avoid exaggerated words (no "দারুণ", "অবিশ্বাস্য", "চমৎকার সুযোগ").
 8. Output format: Return strictly valid JSON only matching the requested schema, with no extra text or markdown fences."""
 
@@ -550,11 +730,20 @@ def create_proposal_docx(data, info, logo_items):
     overview_rows = [
         ("Event Name", info["event_name"]),
         ("Organized By", info["organizer"]),
-        ("Date and Venue", info["location_time"]),
-        ("Estimated Attendance", f"About {info['participants']} participants"),
-        ("Audience Profile", audience_line),
-        ("Partnership Role", role_title),
     ]
+    if info["department_unit"]:
+        overview_rows.append(("Department / Club", info["department_unit"]))
+    if info["event_type"] and info["event_type"] != "General Campus Event":
+        overview_rows.append(("Event Type", info["event_type"]))
+    overview_rows.extend(
+        [
+            ("Date and Venue", info["location_time"] or "To be confirmed"),
+            ("Estimated Attendance", f"About {info['participants']} participants"),
+            ("Audience Profile", audience_line),
+            ("Partnership Role", role_title),
+        ]
+    )
+
     t1 = doc.add_table(rows=len(overview_rows), cols=2)
     t1.alignment = WD_TABLE_ALIGNMENT.CENTER
     set_table_borders(t1, BORDER_HEX, sz="4")
@@ -606,7 +795,7 @@ def create_proposal_docx(data, info, logo_items):
 
     reqs = [clean_plain_text(x) for x in (data.get("requirements") or []) if clean_plain_text(x)]
     if not reqs:
-        reqs = [info["specific_demand"] or "In-kind or financial support as agreed"]
+        reqs = [info["specific_demand"] or "Sponsorship support (financial or in-kind) as agreed"]
     for j, item in enumerate(reqs):
         rp = req_cell.paragraphs[0] if j == 0 else req_cell.add_paragraph()
         rp.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
@@ -906,43 +1095,60 @@ with st.sidebar:
 
     st.divider()
     st.markdown("**প্রপোজাল লোগো (সর্বোচ্চ ৩টি, ঐচ্ছিক)**")
-    logo_1 = st.file_uploader("লোগো ১ (যেমন: IUBAT)", type=["png", "jpg", "jpeg", "webp"], key="logo1")
-    logo_2 = st.file_uploader("লোগো ২ (যেমন: Civil Dept.)", type=["png", "jpg", "jpeg", "webp"], key="logo2")
-    logo_3 = st.file_uploader("লোগো ৩ (যেমন: ICES)", type=["png", "jpg", "jpeg", "webp"], key="logo3")
+    logo_1 = st.file_uploader("লোগো ১ (যেমন: University)", type=["png", "jpg", "jpeg", "webp"], key="logo1")
+    logo_2 = st.file_uploader("লোগো ২ (যেমন: Department)", type=["png", "jpg", "jpeg", "webp"], key="logo2")
+    logo_3 = st.file_uploader("লোগো ৩ (যেমন: Club / Society)", type=["png", "jpg", "jpeg", "webp"], key="logo3")
     st.caption("লোগো না দিলেও পরিষ্কার হেডারসহ ফাইল তৈরি হবে।")
 
 with st.form("event_form"):
     st.subheader("১. প্রোগ্রাম ও আয়োজকের তথ্য")
     col1, col2 = st.columns(2)
     with col1:
-        event_name = st.text_input("প্রোগ্রামের নাম", value="Department of Civil Engineering Picnic 2027")
+        event_name = st.text_input(
+            "প্রোগ্রামের নাম *",
+            value="",
+            placeholder="যেমন: Department of Civil Engineering Picnic 2027 / Tech Fest 2027",
+        )
+        department_unit = st.text_input(
+            "ডিপার্টমেন্ট / ক্লাব / অফিস (ঐচ্ছিক)",
+            value="",
+            placeholder="যেমন: Department of Civil Engineering / Branding Office / ICES",
+        )
         organizer = st.text_input(
-            "আয়োজক (Organized By)",
-            value="Department of Civil Engineering, IUBAT & IUBAT Civil Engineering Society (ICES)",
+            "আয়োজক (Organized By) *",
+            value="",
+            placeholder="যেমন: Department of Civil Engineering, IUBAT & ICES",
+        )
+        event_type = st.selectbox("ইভেন্টের ধরন", EVENT_TYPES)
+    with col2:
+        location_time = st.text_input(
+            "লোকেশন ও সময়",
+            value="",
+            placeholder="যেমন: IUBAT Open Auditorium, February 2027",
+        )
+        category = st.selectbox(
+            "কোন ধরনের স্পন্সর খুঁজছেন?",
+            list(CATEGORY_CONFIG.keys()),
         )
         participants = st.number_input(
             "মোট আনুমানিক পার্টিসিপেন্ট (সংখ্যা)",
-            min_value=50,
-            max_value=10000,
-            value=1200,
+            min_value=20,
+            max_value=20000,
+            value=500,
             step=50,
         )
-    with col2:
-        location_time = st.text_input("লোকেশন ও সময়", value="Fantasy Kingdom, February 2027")
-        category = st.selectbox(
-            "কোন ধরনের স্পন্সর খুঁজছেন?",
-            [
-                "Beverage / Hydration (পানি ও ড্রিংকস)",
-                "T-Shirt / Apparel (টি-শার্ট)",
-                "Snacks / Refreshment (সকালের নাস্তা)",
-                "Cash / Title Sponsor",
-                "অন্যান্য",
-            ],
+        num_companies = st.slider(
+            "কতটি স্পন্সর কোম্পানি সাজেস্ট করবে?",
+            min_value=5,
+            max_value=10,
+            value=8,
         )
-        specific_demand = st.text_input(
-            "আপনার নির্দিষ্ট ডিমান্ড (ঐচ্ছিক)",
-            value="২৫০০ বোতল ৫০০ মিলি পানি অথবা ১২০০ পিস ড্রিংকস",
-        )
+
+    specific_demand = st.text_input(
+        "আপনার নির্দিষ্ট ডিমান্ড বা বাজেট (ঐচ্ছিক — ফাঁকা রাখলে AI উপযুক্ত প্রস্তাব দেবে)",
+        value="",
+        placeholder="যেমন: Title Sponsor (বাজেট উল্লেখ করতে পারেন) অথবা ১২০০ কাপ কফি / ২৫০০ বোতল পানি",
+    )
 
     st.markdown("**পার্টিসিপেন্টদের ধরন ও বিবরণ**")
     p_col1, p_col2 = st.columns(2)
@@ -956,29 +1162,38 @@ with st.form("event_form"):
                 "Faculty Members",
                 "Guests / Industry Experts",
             ],
-            default=["Engineering Students", "Alumni (Working Professionals)"],
+            default=["University Students (All Depts)"],
         )
     with p_col2:
         audience_breakdown = st.text_input(
             "আনুমানিক ব্রেকডাউন / নোট (ঐচ্ছিক)",
-            value="প্রায় ১১০০ ইঞ্জিনিয়ারিং স্টুডেন্ট এবং প্রায় ১০০ অ্যালুমনাই (অ্যালুমনাই সংখ্যা এখনো চূড়ান্ত নয়)",
+            value="",
+            placeholder="যেমন: প্রায় ৪৫০ স্টুডেন্ট এবং ৫০ অ্যালুমনাই/অতিথি (চূড়ান্ত নয়)",
         )
 
     st.markdown("**২. যোগাযোগের তথ্য (প্রপোজাল ও ইমেইলের নিচে বসবে)**")
     c_col1, c_col2 = st.columns(2)
     with c_col1:
-        contact_name = st.text_input("আপনার নাম", placeholder="যেমন: Nahidul Islam")
-        contact_role = st.text_input("পদবি", placeholder="যেমন: Convenor / Advisor, Organizing Committee")
+        contact_name = st.text_input("আপনার নাম", value="", placeholder="যেমন: Full Name")
+        contact_role = st.text_input("পদবি", value="", placeholder="যেমন: Advisor / Convenor, Organizing Committee")
     with c_col2:
-        contact_phone = st.text_input("ফোন নম্বর", placeholder="যেমন: +880 1XXX-XXXXXX")
-        contact_email = st.text_input("ইমেইল ঠিকানা", placeholder="যেমন: example@iubat.edu")
+        contact_phone = st.text_input("ফোন নম্বর", value="", placeholder="যেমন: +880 1XXX-XXXXXX")
+        contact_email = st.text_input("ইমেইল ঠিকানা", value="", placeholder="যেমন: example@iubat.edu")
 
     submitted = st.form_submit_button("স্পন্সর লিস্ট, আলাদা ইমেইল ও Word ফাইল তৈরি করুন", use_container_width=True)
 
 if submitted:
     if not api_key:
         st.error("বাম পাশের সাইডবারে অথবা Streamlit Secrets-এ (`GEMINI_API_KEY`) আপনার Gemini API Key দিন।")
+    elif not event_name.strip() or not organizer.strip():
+        st.error("অনুগ্রহ করে প্রোগ্রামের নাম (*) এবং আয়োজকের নাম (*) লিখুন।")
     else:
+        category_meta = CATEGORY_CONFIG[category]
+        demand_note = (
+            specific_demand.strip()
+            if specific_demand.strip()
+            else f"Suggest a realistic sponsorship ask suitable for {category_meta['role_hint']} and {participants} participants."
+        )
         with st.spinner("তৈরি হচ্ছে..."):
             try:
                 client = genai.Client(api_key=api_key.strip())
@@ -986,25 +1201,30 @@ if submitted:
 
                 prompt = f"""
 Event Details:
-- Event Name: {event_name}
-- Organized By: {organizer}
+- Event Name: {event_name.strip()}
+- Department / Club / Office: {department_unit.strip() or 'Not specified'}
+- Organized By: {organizer.strip()}
+- Event Type: {event_type}
 - Total Estimated Participants: {participants}
 - Audience Profile: {audience_str}
-- Audience Breakdown / Notes: {audience_breakdown}
-- Location & Time: {location_time}
+- Audience Breakdown / Notes: {audience_breakdown.strip() or 'Not specified'}
+- Location & Time: {location_time.strip() or 'To be confirmed'}
 - Target Sponsor Category: {category}
-- Specific Demand: {specific_demand}
+- Specific Demand / Budget: {demand_note}
+
+Category Targeting Instructions (FOLLOW STRICTLY):
+{category_meta['guidance']}
 
 Field instructions for the JSON schema:
-- sponsorship_title: Simple official role title in English (e.g., Official Hydration Partner).
+- sponsorship_title: Simple official role title in English (for example: "{category_meta['role_hint']}").
 - executive_summary: 2 to 3 short B2 sentences stating what the event is, who is attending, and why we are inviting a partner.
-- requirements: 1 to 2 clear concrete requests in plain English.
-- deliverables: 4 specific benefits in plain English (e.g., product distribution, banner placement, logo use, post-event mention).
-- companies: 6 to 7 real brands in Bangladesh.
+- requirements: 1 to 2 clear concrete requests in plain English aligned with the category and specific demand.
+- deliverables: 4 specific benefits in plain English tailored to this category (e.g., naming rights, stage backdrop, stall/sampling, banners, logo use, talent/alumni visibility, post-event mention).
+- companies: Exactly {num_companies} real brands operating in Bangladesh following the Category Targeting Instructions above.
   - priority: "1st Priority", "2nd Priority", or "3rd Priority".
   - brand_name: Exact brand name.
   - parent_company: Parent company in Bangladesh or "Verify parent company".
-  - fit_reason_bn: ১টি সহজ বাক্যে কেন এই ইভেন্টে মানায় (বাংলায়).
+  - fit_reason_bn: ১টি সহজ বাক্যে কেন এই ইভেন্ট ও ক্যাটাগরিতে মানায় (বাংলায়).
   - google_query: "Brand Name Bangladesh head office marketing email phone".
   - linkedin_query: "Company Name Bangladesh Brand Manager Marketing".
   - email_subject: Short plain subject line with role, event name, and year.
@@ -1015,7 +1235,9 @@ Field instructions for the JSON schema:
                 logo_items = [f.getvalue() for f in [logo_1, logo_2, logo_3] if f is not None]
                 info = {
                     "event_name": event_name.strip(),
+                    "department_unit": department_unit.strip(),
                     "organizer": organizer.strip(),
+                    "event_type": event_type,
                     "participants": participants,
                     "location_time": location_time.strip(),
                     "category": category,
@@ -1030,7 +1252,7 @@ Field instructions for the JSON schema:
 
                 proposal_bytes = create_proposal_docx(data, info, logo_items)
                 outreach_bytes = create_outreach_docx(data, info)
-                safe_cat = re.sub(r"[^A-Za-z0-9_-]+", "_", category.split()[0]).strip("_") or "Event"
+                safe_cat = category_meta["slug"]
 
                 st.session_state["sponsor_result"] = {
                     "data": data,
