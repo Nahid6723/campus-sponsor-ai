@@ -1,3 +1,4 @@
+import hmac
 import io
 import json
 import re
@@ -30,6 +31,64 @@ WHITE_RGB = RGBColor(0xFF, 0xFF, 0xFF)
 WARN_RGB = RGBColor(0x99, 0x1B, 0x1B)
 
 CONTENT_WIDTH_IN = 6.87  # A4 (8.27 in) - 0.7 in left - 0.7 in right
+
+MODELS_TO_TRY = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-helium",
+]
+
+RETRYABLE_ERROR_CODES = (
+    "503",
+    "500",
+    "429",
+    "404",
+    "NOT_FOUND",
+    "UNAVAILABLE",
+    "INTERNAL",
+    "RESOURCE_EXHAUSTED",
+)
+
+AUTH_ERROR_CODES = (
+    "401",
+    "UNAUTHENTICATED",
+    "API_KEY_INVALID",
+)
+
+
+# ---------------- Secrets & Auth Helpers ----------------
+
+def get_secret(key, default=""):
+    try:
+        val = st.secrets.get(key, default)
+        return str(val).strip() if val is not None else default
+    except Exception:
+        return default
+
+
+def require_password():
+    app_password = get_secret("APP_PASSWORD")
+    if not app_password:
+        return False
+    if st.session_state.get("authenticated", False):
+        return True
+
+    st.title("Campus Event Sponsorship Agent")
+    st.info("অ্যাপটি ব্যবহার করতে পাসওয়ার্ড দিন।")
+    with st.form("login_form"):
+        entered_password = st.text_input("পাসওয়ার্ড", type="password")
+        login_btn = st.form_submit_button("প্রবেশ করুন", use_container_width=True)
+    if login_btn:
+        if hmac.compare_digest(
+            entered_password.encode("utf-8"),
+            app_password.encode("utf-8"),
+        ):
+            st.session_state["authenticated"] = True
+            st.rerun()
+        else:
+            st.error("পাসওয়ার্ড সঠিক নয়। আবার চেষ্টা করুন।")
+    st.stop()
 
 
 # ---------------- Word Formatting Helpers ----------------
@@ -689,23 +748,52 @@ def create_outreach_docx(data, info):
 
 
 def parse_json_response(raw_text):
+    if not raw_text or not raw_text.strip():
+        raise ValueError("AI থেকে কোনো টেক্সট পাওয়া যায়নি। আবার চেষ্টা করুন।")
     cleaned = raw_text.strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
         cleaned = re.sub(r"\s*```$", "", cleaned)
-    return json.loads(cleaned)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            return json.loads(cleaned[start : end + 1])
+        raise
 
 
 # ---------------- Streamlit UI ----------------
 
 st.set_page_config(page_title="Campus Sponsor AI", page_icon="📄", layout="wide")
+password_enabled = require_password()
+
 st.title("Campus Event Sponsorship Agent")
 st.markdown("স্পন্সর লিস্ট, প্রতিটি কোম্পানির জন্য আলাদা ইমেইল, ১-ক্লিক কন্টাক্ট লিংক এবং ২টি আলাদা Word ফাইল (.docx)।")
 
+secret_api_key = get_secret("GEMINI_API_KEY")
+
 with st.sidebar:
     st.header("সেটআপ")
-    api_key = st.text_input("আপনার Gemini API Key দিন:", type="password")
-    st.caption("Google AI Studio থেকে পাওয়া API Key এখানে বসান।")
+    if secret_api_key:
+        st.success("API Key সেভ করা আছে (Streamlit Secrets)।")
+        with st.expander("ভিন্ন Key দিয়ে টেস্ট করতে চাইলে (ঐচ্ছিক)"):
+            manual_api_key = st.text_input(
+                "অস্থায়ী Gemini API Key:",
+                type="password",
+                key="override_api_key",
+            )
+        api_key = manual_api_key.strip() or secret_api_key
+    else:
+        api_key = st.text_input("আপনার Gemini API Key দিন:", type="password").strip()
+        st.caption("বারবার Key না দিতে চাইলে Streamlit Secrets-এ `GEMINI_API_KEY` যোগ করুন।")
+
+    if password_enabled:
+        if st.button("লক আউট", use_container_width=True):
+            st.session_state["authenticated"] = False
+            st.rerun()
+
     st.divider()
     st.markdown("**প্রপোজাল লোগো (সর্বোচ্চ ৩টি, ঐচ্ছিক)**")
     logo_1 = st.file_uploader("লোগো ১ (যেমন: IUBAT)", type=["png", "jpg", "jpeg", "webp"], key="logo1")
@@ -779,25 +867,14 @@ with st.form("event_form"):
 
 if submitted:
     if not api_key:
-        st.error("বাম পাশের সাইডবারে আপনার Gemini API Key দিন।")
+        st.error("বাম পাশের সাইডবারে অথবা Streamlit Secrets-এ (`GEMINI_API_KEY`) আপনার Gemini API Key দিন।")
     else:
         with st.spinner("তৈরি হচ্ছে..."):
             try:
                 client = genai.Client(api_key=api_key.strip())
                 audience_str = ", ".join(audience_types) if audience_types else "University Students"
 
-                prompt = f"""
-You write practical sponsorship proposals and outreach emails for university events in Bangladesh.
-
-Event Details:
-- Event Name: {event_name}
-- Organized By: {organizer}
-- Total Estimated Participants: {participants}
-- Audience Profile: {audience_str}
-- Audience Breakdown / Notes: {audience_breakdown}
-- Location & Time: {location_time}
-- Target Sponsor Category: {category}
-- Specific Demand: {specific_demand}
+                system_instruction = """You write practical sponsorship proposals and outreach emails for university events in Bangladesh.
 
 STRICT WRITING RULES (follow every rule):
 1. Level: Clear B2-level English. Short, direct sentences with common words. A real university faculty member or student organizer should sound natural reading it out loud.
@@ -807,6 +884,18 @@ STRICT WRITING RULES (follow every rule):
 5. Honesty about companies: List 6 to 7 real, well-known brands operating in Bangladesh across "1st Priority" (2-3), "2nd Priority" (2), and "3rd Priority" (2). Never invent emails or phone numbers. If you are not sure of a brand's current parent company, write "Verify parent company" instead of guessing or mixing two unrelated groups.
 6. Format of email_body: Plain English text only. No markdown asterisks, no brackets like [Your Name], no "Best regards" or signature at the end (the app adds the signature). Start with "Dear [Brand] Marketing Team," and keep each email short (about 110 to 150 words) and specific to that brand.
 7. Bengali text ("fit_reason_bn" and "call_script_bn"): Plain, polite, natural Bengali. Avoid exaggerated words (no "দারুণ", "অবিশ্বাস্য", "চমৎকার সুযোগ").
+8. Output format: Return strictly valid JSON only matching the requested schema, with no extra text or markdown fences."""
+
+                prompt = f"""
+Event Details:
+- Event Name: {event_name}
+- Organized By: {organizer}
+- Total Estimated Participants: {participants}
+- Audience Profile: {audience_str}
+- Audience Breakdown / Notes: {audience_breakdown}
+- Location & Time: {location_time}
+- Target Sponsor Category: {category}
+- Specific Demand: {specific_demand}
 
 Return strictly valid JSON with this exact schema:
 {{
@@ -837,29 +926,35 @@ Return strictly valid JSON with this exact schema:
   "call_script_bn": "ইমেইল পাঠানোর পর ফোনে কথা বলার জন্য ৩০ সেকেন্ডের সহজ ও ভদ্র বাংলা স্ক্রিপ্ট।"
 }}
 """
-                models_to_try = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-3.1-flash-lite-preview"]
                 response = None
                 last_err = None
-                for m_name in models_to_try:
+                used_model = None
+                failed_models = []
+                for m_name in MODELS_TO_TRY:
                     try:
                         response = client.models.generate_content(
                             model=m_name,
                             contents=prompt,
                             config=types.GenerateContentConfig(
+                                system_instruction=system_instruction,
                                 response_mime_type="application/json",
-                                temperature=0.3,
                             ),
                         )
-                        st.caption(f"Used model: {m_name}")
+                        used_model = m_name
                         break
                     except Exception as err:
                         last_err = err
                         err_text = str(err)
-                        if any(code in err_text for code in ("503", "500", "429", "UNAVAILABLE", "INTERNAL", "RESOURCE_EXHAUSTED")):
+                        if any(code in err_text for code in AUTH_ERROR_CODES):
+                            raise
+                        if any(code in err_text for code in RETRYABLE_ERROR_CODES):
+                            failed_models.append(m_name)
                             continue
                         raise
                 if response is None:
-                    raise last_err
+                    raise RuntimeError(
+                        f"সবগুলো মডেল ({', '.join(failed_models)}) ব্যর্থ হয়েছে। শেষ এরর: {last_err}"
+                    )
 
                 data = parse_json_response(response.text)
                 logo_items = [f.getvalue() for f in [logo_1, logo_2, logo_3] if f is not None]
@@ -888,9 +983,22 @@ Return strictly valid JSON with this exact schema:
                     "proposal_bytes": proposal_bytes,
                     "outreach_bytes": outreach_bytes,
                     "safe_cat": safe_cat,
+                    "used_model": used_model,
                 }
             except Exception as e:
-                st.error(f"একটি সমস্যা হয়েছে: {e}")
+                err_msg = str(e)
+                if any(code in err_msg for code in AUTH_ERROR_CODES):
+                    st.error(
+                        "API Key-টি সঠিক নয় বা নিষ্ক্রিয়। Google AI Studio থেকে নতুন করে কপি করে "
+                        "Streamlit Secrets-এর `GEMINI_API_KEY` আপডেট করুন।"
+                    )
+                elif any(code in err_msg for code in ("429", "RESOURCE_EXHAUSTED")):
+                    st.error(
+                        "এই মুহূর্তে ফ্রি টিয়ারের রেট লিমিট শেষ হয়ে গেছে। ১–২ মিনিট পর আবার চেষ্টা করুন "
+                        "অথবা প্রয়োজনে AI Studio-তে Paid billing চালু করুন।"
+                    )
+                else:
+                    st.error(f"একটি সমস্যা হয়েছে: {e}")
 
 # ---------------- Output Display ----------------
 
@@ -900,6 +1008,8 @@ if "sponsor_result" in st.session_state:
     info = res["info"]
 
     st.success("ফাইল দুটি তৈরি হয়ে গেছে।")
+    if res.get("used_model"):
+        st.caption(f"Used model: {res['used_model']}")
     st.warning("পাঠানোর আগে Google লিংক দিয়ে প্রতিটি ব্র্যান্ডের মূল কোম্পানি ও সঠিক মার্কেটিং ইমেইল যাচাই করে নিন।")
 
     d1, d2 = st.columns(2)
